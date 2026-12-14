@@ -1,6 +1,7 @@
 import AppKit
 
 final class Canvas: NSView {
+  var style = Style.tentacle
   var motion = Motion(size: .zero)
   var lastTime = 0.0
   @objc func tick(_ link: CADisplayLink) {
@@ -26,7 +27,7 @@ final class Canvas: NSView {
     g.rotate(by: atan2(axis.y, axis.x))
     drawArm(
       g, reach: (p - motion.anchor).length - 96, time: lastTime, speed: motion.speed,
-      bend: motion.bend)
+      bend: motion.bend, style: style)
     g.restoreGState()
   }
 }
@@ -35,12 +36,13 @@ final class App: NSObject, NSApplicationDelegate {
   var overlays = [(NSWindow, CADisplayLink)]()
   var item: NSStatusItem!
   var visible = true
+  var style = Style(rawValue: UserDefaults.standard.string(forKey: "CursorStyle") ?? "") ?? .snake
   let idleKey = "HideWhenIdle"
   var hideWhenIdle: Bool { UserDefaults.standard.bool(forKey: idleKey) }
   func applicationDidFinishLaunching(_ notification: Notification) {
     UserDefaults.standard.register(defaults: [idleKey: true])
     item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-    item.button?.title = "🐙"
+
     item.button?.toolTip = "Tentacle"
     let menu = NSMenu()
     for (title, action, key) in [
@@ -49,11 +51,39 @@ final class App: NSObject, NSApplicationDelegate {
       menu.addItem(withTitle: title, action: action, keyEquivalent: key).target = self
     }
     let idle = menu.insertItem(
-      withTitle: "Hide After 3 Seconds of Inactivity", action: #selector(toggleIdle(_:)),
+      withTitle: "Hide After \(Motion.idleSeconds) Seconds of Inactivity",
+      action: #selector(toggleIdle(_:)),
       keyEquivalent: "", at: 1)
     idle.target = self
     idle.state = hideWhenIdle ? .on : .off
+    menu.insertItem(.separator(), at: 2)
+    for (i, choice) in Style.allCases.enumerated() {
+      let entry = menu.insertItem(
+        withTitle: choice.rawValue, action: #selector(selectStyle(_:)), keyEquivalent: "", at: 3 + i
+      )
+      entry.target = self
+      entry.representedObject = choice.rawValue
+    }
+    menu.insertItem(.separator(), at: 5)
     item.menu = menu
+    updateMenu()
+    refresh()
+  }
+  func updateMenu() {
+    item.button?.title = style == .snake ? "🐍" : "🐙"
+    item.menu?.items.first?.title = (visible ? "Hide " : "Show ") + style.rawValue
+    for entry in item.menu?.items ?? [] {
+      if let name = entry.representedObject as? String {
+        entry.state = name == style.rawValue ? .on : .off
+      }
+    }
+  }
+  @objc func selectStyle(_ sender: NSMenuItem) {
+    guard let choice = Style(rawValue: sender.title) else { return }
+    style = choice
+    UserDefaults.standard.set(style.rawValue, forKey: "CursorStyle")
+    visible = true
+    updateMenu()
     refresh()
   }
   @objc func toggleIdle(_ sender: NSMenuItem) {
@@ -72,7 +102,7 @@ final class App: NSObject, NSApplicationDelegate {
   }
   @objc func toggle() {
     visible.toggle()
-    item.menu?.items.first?.title = visible ? "Hide Tentacle" : "Show Tentacle"
+    updateMenu()
     refresh()
   }
   func applicationDidChangeScreenParameters(_ notification: Notification) { refresh() }
@@ -93,6 +123,7 @@ final class App: NSObject, NSApplicationDelegate {
       w.level = .screenSaver
       w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
       let canvas = Canvas(frame: NSRect(origin: .zero, size: screen.frame.size))
+      canvas.style = style
       canvas.motion.size = screen.frame.size
       canvas.motion.hideWhenIdle = hideWhenIdle
       w.contentView = canvas

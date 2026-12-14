@@ -90,6 +90,7 @@ struct Motion {
     return CGRect(origin: anchor, size: .zero).union(CGRect(origin: center, size: .zero))
       .insetBy(dx: -160 - abs(bend), dy: -160 - abs(bend))
   }
+  static let idleSeconds = 10
   var hideWhenIdle = true
   private var lastPointer: Point?
   private var lastMovement = 0.0
@@ -101,7 +102,7 @@ struct Motion {
       lastMovement = now
       lastPointer = target
     }
-    if target != nil && hideWhenIdle && now - lastMovement >= 3 {
+    if target != nil && hideWhenIdle && now - lastMovement >= Double(Self.idleSeconds) {
       extensionAmount = max(0, extensionAmount - dt / 0.95)
       return
     }
