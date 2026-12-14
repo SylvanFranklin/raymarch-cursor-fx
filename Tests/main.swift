@@ -5,13 +5,39 @@ for (edge, target) in [
   (Edge.left, Point(x: 320, y: 400)), (.top, Point(x: 600, y: 850)),
   (.right, Point(x: 1100, y: 440)), (.bottom, Point(x: 700, y: 30)),
 ] {
-  for _ in 0..<60 { m.step(target: target, dt: 1 / 60) }
+  for _ in 0..<120 { m.step(target: target, dt: 1 / 60) }
   precondition(m.edge == edge && (m.center - target).length < 0.1)
 }
 for _ in 0..<20 { m.step(target: nil, dt: 1 / 60) }
 precondition(m.area.isEmpty)
 // Trace each corner in both directions, including the perimeter wrap at zero.
 for hz in [60.0, 120.0] {
+  var idle = Motion(size: m.size)
+  let pointer = Point(x: 400, y: 300)
+  func advance(_ from: Double, _ to: Double, _ point: Point) {
+    for n in Int(from * hz)..<Int(to * hz) {
+      idle.update(target: point, now: Double(n) / hz, dt: 1 / hz)
+    }
+  }
+  precondition(idle.hideWhenIdle && idle.area.isEmpty)
+  advance(0, 0.5, pointer)
+  precondition(idle.extensionAmount > 0 && idle.extensionAmount < 0.4)
+  advance(0.5, 3, pointer)
+  precondition(idle.extensionAmount == 1)
+  advance(3, 3.5, pointer)
+  precondition(idle.extensionAmount > 0 && idle.extensionAmount < 0.6)
+  let moved = pointer + Point(x: 1, y: 0)
+  advance(3.5, 6.5, moved)
+  precondition(idle.extensionAmount == 1)
+  advance(6.5, 10, moved)
+  precondition(idle.area.isEmpty)
+  advance(10, 10.5, pointer)
+  precondition(idle.extensionAmount > 0 && idle.extensionAmount < 0.4)
+  advance(10.5, 15, pointer)
+  precondition(idle.area.isEmpty)
+  idle.hideWhenIdle = false
+  advance(15, 21, pointer)
+  precondition(idle.extensionAmount == 1)
   // A stationary cursor beyond the corner used to make the arm snap
   // backwards as its base passed from the straight onto the arc.
   var crossing = Motion(size: m.size)
@@ -29,7 +55,7 @@ for hz in [60.0, 120.0] {
   var chase = Motion(size: m.size)
   let start = Point(x: 25, y: 450)
   let finish = Point(x: 1175, y: 450)
-  for _ in 0..<Int(hz) { chase.step(target: start, dt: 1 / hz) }
+  for _ in 0..<Int(2 * hz) { chase.step(target: start, dt: 1 / hz) }
   let root = chase.anchor
   for frame in 1...Int(15 * hz) {
     chase.step(target: finish, dt: 1 / hz)
@@ -46,6 +72,9 @@ for hz in [60.0, 120.0] {
       let corner = Point(x: x, y: y)
       var arm = Motion(size: m.size)
       var closest = Double.infinity
+      for _ in 0..<Int(2 * hz) {
+        arm.step(target: corner + Point(x: x == 0 ? 16 : -16, y: y == 0 ? 176 : -176), dt: 1 / hz)
+      }
       for frame in 0...Int(hz * 12) {
         let phase = Double(frame) / hz
         let t = clamp(phase - 0.5) - clamp(phase - 6)
@@ -54,7 +83,7 @@ for hz in [60.0, 120.0] {
           + Point(x: (x == 0 ? 1 : -1) * (16 + 160 * t), y: (y == 0 ? 1 : -1) * (176 - 160 * t))
         let old = arm.anchor
         arm.step(target: target, dt: 1 / hz)
-        if phase < 0.4 { continue }
+
         precondition(arm.extensionAmount == 1)
         precondition((arm.anchor - old).length < 210 / hz)
         let q = arm.anchor

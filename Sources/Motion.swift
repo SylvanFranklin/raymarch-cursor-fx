@@ -90,6 +90,24 @@ struct Motion {
     return CGRect(origin: anchor, size: .zero).union(CGRect(origin: center, size: .zero))
       .insetBy(dx: -160 - abs(bend), dy: -160 - abs(bend))
   }
+  var hideWhenIdle = true
+  private var lastPointer: Point?
+  private var lastMovement = 0.0
+
+  // Measure actual pointer inactivity, independent of the simulated arm and
+  // the capped animation time step. Keep the last sample while hidden.
+  mutating func update(target: Point?, now: Double, dt: Double) {
+    if target != lastPointer || !hideWhenIdle {
+      lastMovement = now
+      lastPointer = target
+    }
+    if target != nil && hideWhenIdle && now - lastMovement >= 3 {
+      extensionAmount = max(0, extensionAmount - dt / 0.95)
+      return
+    }
+    step(target: target, dt: dt)
+  }
+
   mutating func step(target: Point?, dt: Double) {
     guard let target else {
       extensionAmount = max(0, extensionAmount - dt * 6)
@@ -144,6 +162,6 @@ struct Motion {
     } else {
       velocity = 0
     }
-    extensionAmount = min(1, extensionAmount + dt * 4)
+    extensionAmount = min(1, extensionAmount + dt / 1.65)
   }
 }

@@ -10,7 +10,8 @@ final class Canvas: NSView {
     lastTime = now
     let mouse = NSEvent.mouseLocation
     let old = motion.area
-    motion.step(target: window.frame.contains(mouse) ? mouse - window.frame.origin : nil, dt: dt)
+    motion.update(
+      target: window.frame.contains(mouse) ? mouse - window.frame.origin : nil, now: now, dt: dt)
     if !old.isEmpty { setNeedsDisplay(old) }
     if !motion.area.isEmpty { setNeedsDisplay(motion.area) }
   }
@@ -34,7 +35,10 @@ final class App: NSObject, NSApplicationDelegate {
   var overlays = [(NSWindow, CADisplayLink)]()
   var item: NSStatusItem!
   var visible = true
+  let idleKey = "HideWhenIdle"
+  var hideWhenIdle: Bool { UserDefaults.standard.bool(forKey: idleKey) }
   func applicationDidFinishLaunching(_ notification: Notification) {
+    UserDefaults.standard.register(defaults: [idleKey: true])
     item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     item.button?.title = "🐙"
     item.button?.toolTip = "Tentacle"
@@ -44,8 +48,21 @@ final class App: NSObject, NSApplicationDelegate {
     ] {
       menu.addItem(withTitle: title, action: action, keyEquivalent: key).target = self
     }
+    let idle = menu.insertItem(
+      withTitle: "Hide After 3 Seconds of Inactivity", action: #selector(toggleIdle(_:)),
+      keyEquivalent: "", at: 1)
+    idle.target = self
+    idle.state = hideWhenIdle ? .on : .off
     item.menu = menu
     refresh()
+  }
+  @objc func toggleIdle(_ sender: NSMenuItem) {
+    let enabled = !hideWhenIdle
+    UserDefaults.standard.set(enabled, forKey: idleKey)
+    sender.state = enabled ? .on : .off
+    for (window, _) in overlays {
+      (window.contentView as? Canvas)?.motion.hideWhenIdle = enabled
+    }
   }
   @objc func quit() { NSApp.terminate(nil) }
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool
@@ -77,6 +94,7 @@ final class App: NSObject, NSApplicationDelegate {
       w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
       let canvas = Canvas(frame: NSRect(origin: .zero, size: screen.frame.size))
       canvas.motion.size = screen.frame.size
+      canvas.motion.hideWhenIdle = hideWhenIdle
       w.contentView = canvas
       w.setFrame(screen.frame, display: true)
       w.orderFrontRegardless()
