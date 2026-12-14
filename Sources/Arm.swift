@@ -15,8 +15,8 @@ func smooth(_ x: Double) -> Double {
 }
 
 private let palette = [
-  0x701730, 0xaf1934, 0xdc2338, 0xf73e41, 0xff7362,
-  0xffa38a, 0xd75555, 0xffd7c9, 0xfffdf4, 0xf89385,
+  0x42161c, 0x661f25, 0x842b2c, 0x99332e, 0xa83e35,
+  0xd38a72, 0x944539, 0xe8ccba, 0xfff8eb, 0xbf705f,
 ].map { hex in
   CGColor(
     srgbRed: Double(hex >> 16) / 255, green: Double((hex >> 8) & 255) / 255,
@@ -59,7 +59,8 @@ func drawArm(_ g: CGContext, reach: Double, time: Double, speed: Double) {
   for i in points.indices {
     let delta = points[min(i + 1, points.count - 1)] - points[max(0, i - 1)]
     if i > 0 { distance += (points[i] - points[i - 1]).length }
-    let roll = 0.55 + 2.12 * sin(distance / min(85, length * 0.22 + 18) - time * 0.84)
+    let roll =
+      0.55 + 2.12 * sin((distance - length) / min(85, length * 0.22 + 18) + 1 - time * 0.84)
     sections.append(
       Section(center: points[i], tangent: delta * (1 / delta.length), radius: radii[i], roll: roll))
   }
@@ -90,7 +91,7 @@ func drawArm(_ g: CGContext, reach: Double, time: Double, speed: Double) {
   band(1, { $0.edge(-1) }, { $0.edge(1) })
   band(2, { $0.edge(-0.98) }, { $0.edge(0.76) })
   band(3, { $0.edge(-0.89) }, { $0.edge(0.41) })
-  band(4, { $0.edge(-0.8) }, { $0.edge(-0.59) })
+  band(4, { $0.edge(-0.72) }, { $0.edge(-0.16) })
   band(6, { $0.surface(-0.94) }, { $0.surface(0.94) })
   band(5, { $0.surface(-0.88) }, { $0.surface(0.8) })
   band(9, { $0.surface(0.46) }, { $0.surface(0.82) })

@@ -19,11 +19,11 @@ final class Canvas: NSView {
     g.clear(rect)
     guard motion.extensionAmount > 0 else { return }
     let p = motion.center
-    let axis = motion.edge.axis
+    let axis = motion.tip - motion.anchor
     g.saveGState()
     g.translateBy(x: p.x, y: p.y)
     g.rotate(by: atan2(axis.y, axis.x))
-    drawArm(g, reach: motion.edge.distance(p, bounds.size), time: lastTime, speed: motion.speed)
+    drawArm(g, reach: (p - motion.anchor).length - 96, time: lastTime, speed: motion.speed)
     g.restoreGState()
   }
 }
@@ -38,7 +38,7 @@ final class App: NSObject, NSApplicationDelegate {
     item.button?.toolTip = "Tentacle"
     let menu = NSMenu()
     for (title, action, key) in [
-      ("Hide Tentacle", #selector(toggle(_:)), "h"), ("Quit Tentacle", #selector(quit), "q"),
+      ("Hide Tentacle", #selector(toggle), "h"), ("Quit Tentacle", #selector(quit), "q"),
     ] {
       menu.addItem(withTitle: title, action: action, keyEquivalent: key).target = self
     }
@@ -46,9 +46,14 @@ final class App: NSObject, NSApplicationDelegate {
     refresh()
   }
   @objc func quit() { NSApp.terminate(nil) }
-  @objc func toggle(_ sender: NSMenuItem) {
+  func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool
+  {
+    toggle()
+    return false
+  }
+  @objc func toggle() {
     visible.toggle()
-    sender.title = visible ? "Hide Tentacle" : "Show Tentacle"
+    item.menu?.items.first?.title = visible ? "Hide Tentacle" : "Show Tentacle"
     refresh()
   }
   func applicationDidChangeScreenParameters(_ notification: Notification) { refresh() }

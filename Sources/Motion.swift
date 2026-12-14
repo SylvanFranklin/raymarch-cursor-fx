@@ -1,15 +1,7 @@
 import AppKit
 
-enum Edge: CaseIterable {
-  case left, right, bottom, top
-  var axis: Point {
-    switch self {
-    case .left: return Point(x: 1, y: 0)
-    case .right: return Point(x: -1, y: 0)
-    case .bottom: return Point(x: 0, y: 1)
-    case .top: return Point(x: 0, y: -1)
-    }
-  }
+enum Edge: Int, CaseIterable {
+  case bottom, right, top, left
   func distance(_ p: Point, _ size: CGSize) -> Double {
     switch self {
     case .left: return p.x
@@ -20,13 +12,58 @@ enum Edge: CaseIterable {
   }
 }
 
+// Track arc length on a rounded rectangle outside the screen. Interpolating
+// this coordinate keeps the root offscreen even when crossing opposite edges.
+struct Perimeter {
+  let size: CGSize
+  let radius = 112.0
+  var corner: Double { radius * .pi / 2 }
+  var length: Double { 2 * (size.width + size.height) + 4 * corner }
+
+  func position(_ p: Point, on edge: Edge) -> Double {
+    let half = length / 2
+    switch edge {
+    case .bottom: return p.x
+    case .right: return size.width + corner + p.y
+    case .top: return half + size.width - p.x
+    case .left: return half + size.width + corner + size.height - p.y
+    }
+  }
+
+  func delta(from start: Double, to end: Double) -> Double {
+    (end - start).remainder(dividingBy: length)
+  }
+
+  func point(_ position: Double) -> Point {
+    var d = position.truncatingRemainder(dividingBy: length)
+    if d < 0 { d += length }
+    var origin = Point.zero
+    var direction = Point(x: 1, y: 0)
+    for span in [size.width, size.height, size.width, size.height] {
+      if d <= span { return origin + direction * d - direction.normal * radius }
+      origin = origin + direction * span
+      d -= span
+      if d <= corner {
+        let a = d / radius
+        return origin + direction * (radius * sin(a)) - direction.normal * (radius * cos(a))
+      }
+      d -= corner
+      direction = direction.normal
+    }
+    return Point(x: 0, y: -radius)
+  }
+}
+
 struct Motion {
   var edge = Edge.left
   var tip = Point.zero
   var extensionAmount = 0.0
   var speed = 0.0
-  var anchor: Point { tip - edge.axis * (edge.distance(tip, size) + 85) }
   var size: CGSize
+  private(set) var position = 0.0
+  private var velocity = 0.0
+  init(size: CGSize) { self.size = size }
+  var anchor: Point { Perimeter(size: size).point(position) }
   var center: Point { anchor + (tip - anchor) * smooth(extensionAmount) }
   var area: CGRect {
     if extensionAmount == 0 { return .zero }
@@ -38,20 +75,37 @@ struct Motion {
       extensionAmount = max(0, extensionAmount - dt * 6)
       return
     }
+    let path = Perimeter(size: size)
     let nearest = Edge.allCases.min { $0.distance(target, size) < $1.distance(target, size) }!
-    if extensionAmount == 0 {
-      edge = nearest
+    let starting = extensionAmount == 0
+    if starting {
       tip = target
       speed = 0
+      velocity = 0
     }
     let offset = target - tip
     let gain = 1 - exp(-dt * 21)
     tip = tip + offset * gain
     speed += (clamp(offset.length / 125) - speed) * gain
-    if nearest != edge && edge.distance(target, size) - nearest.distance(target, size) > 10 {
-      extensionAmount = max(0, extensionAmount - dt * 6)
-    } else {
-      extensionAmount = min(1, extensionAmount + dt * 4)
+    if starting || edge.distance(target, size) - nearest.distance(target, size) > 10 {
+      edge = nearest
     }
+    var goal = path.position(tip, on: edge)
+    // Blend adjacent projections near the diagonal of each corner.
+    let adjacent = Edge.allCases.filter { abs($0.rawValue - edge.rawValue) % 2 == 1 }
+    let other = adjacent.min { $0.distance(tip, size) < $1.distance(tip, size) }!
+    let gap = other.distance(tip, size) - edge.distance(tip, size)
+    let blend = smooth(0.5 - gap / 160)
+    goal += path.delta(from: goal, to: path.position(tip, on: other)) * blend
+    if starting { position = goal }
+
+    // Exact critically damped spring step, independent of refresh rate.
+    let error = -path.delta(from: position, to: goal)
+    let rate = 17.0
+    let decay = exp(-rate * dt)
+    let impulse = (velocity + rate * error) * dt
+    position += (error + impulse) * decay - error
+    velocity = (velocity - rate * impulse) * decay
+    extensionAmount = min(1, extensionAmount + dt * 4)
   }
 }
