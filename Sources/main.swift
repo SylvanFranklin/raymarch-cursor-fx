@@ -1,0 +1,86 @@
+import AppKit
+
+final class Canvas: NSView {
+  var motion = Motion(size: .zero)
+  var lastTime = 0.0
+  @objc func tick(_ link: CADisplayLink) {
+    guard let window else { return }
+    let now = link.targetTimestamp
+    let dt = min(0.05, max(0, now - lastTime))
+    lastTime = now
+    let mouse = NSEvent.mouseLocation
+    let old = motion.area
+    motion.step(target: window.frame.contains(mouse) ? mouse - window.frame.origin : nil, dt: dt)
+    if !old.isEmpty { setNeedsDisplay(old) }
+    if !motion.area.isEmpty { setNeedsDisplay(motion.area) }
+  }
+  override func draw(_ rect: NSRect) {
+    guard let g = NSGraphicsContext.current?.cgContext else { return }
+    g.clear(rect)
+    guard motion.extensionAmount > 0 else { return }
+    let p = motion.center
+    let axis = motion.edge.axis
+    g.saveGState()
+    g.translateBy(x: p.x, y: p.y)
+    g.rotate(by: atan2(axis.y, axis.x))
+    drawArm(g, reach: motion.edge.distance(p, bounds.size), time: lastTime, speed: motion.speed)
+    g.restoreGState()
+  }
+}
+
+final class App: NSObject, NSApplicationDelegate {
+  var overlays = [(NSWindow, CADisplayLink)]()
+  var item: NSStatusItem!
+  var visible = true
+  func applicationDidFinishLaunching(_ notification: Notification) {
+    item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    item.button?.title = "🐙"
+    item.button?.toolTip = "Tentacle"
+    let menu = NSMenu()
+    for (title, action, key) in [
+      ("Hide Tentacle", #selector(toggle(_:)), "h"), ("Quit Tentacle", #selector(quit), "q"),
+    ] {
+      menu.addItem(withTitle: title, action: action, keyEquivalent: key).target = self
+    }
+    item.menu = menu
+    refresh()
+  }
+  @objc func quit() { NSApp.terminate(nil) }
+  @objc func toggle(_ sender: NSMenuItem) {
+    visible.toggle()
+    sender.title = visible ? "Hide Tentacle" : "Show Tentacle"
+    refresh()
+  }
+  func applicationDidChangeScreenParameters(_ notification: Notification) { refresh() }
+  func refresh() {
+    for (window, link) in overlays {
+      link.invalidate()
+      window.orderOut(nil)
+    }
+    overlays.removeAll()
+    guard visible else { return }
+    for screen in NSScreen.screens {
+      let w = NSWindow(
+        contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
+      w.isOpaque = false
+      w.backgroundColor = .clear
+      w.hasShadow = false
+      w.ignoresMouseEvents = true
+      w.level = .screenSaver
+      w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+      let canvas = Canvas(frame: NSRect(origin: .zero, size: screen.frame.size))
+      canvas.motion.size = screen.frame.size
+      w.contentView = canvas
+      w.setFrame(screen.frame, display: true)
+      w.orderFrontRegardless()
+      let link = w.displayLink(target: canvas, selector: #selector(Canvas.tick(_:)))
+      link.add(to: .main, forMode: .common)
+      overlays.append((w, link))
+    }
+  }
+}
+
+let app = NSApplication.shared
+let delegate = App()
+app.delegate = delegate
+app.run()
