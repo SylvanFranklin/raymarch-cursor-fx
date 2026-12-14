@@ -12,6 +12,20 @@ for _ in 0..<20 { m.step(target: nil, dt: 1 / 60) }
 precondition(m.area.isEmpty)
 // Trace each corner in both directions, including the perimeter wrap at zero.
 for hz in [60.0, 120.0] {
+  // A stationary cursor beyond the corner used to make the arm snap
+  // backwards as its base passed from the straight onto the arc.
+  var crossing = Motion(size: m.size)
+  var previousRate = 0.0
+  for frame in 0..<Int(14 * hz) {
+    let before = crossing.bend
+    let target = Double(frame) < hz ? Point(x: 176, y: 25) : Point(x: 1175, y: 450)
+    crossing.step(target: target, dt: 1 / hz)
+    let rate = (crossing.bend - before) * hz
+    if Double(frame) > 3 * hz {
+      precondition(abs(rate - previousRate) * hz < 400)
+    }
+    previousRate = rate
+  }
   var chase = Motion(size: m.size)
   let start = Point(x: 25, y: 450)
   let finish = Point(x: 1175, y: 450)

@@ -70,13 +70,16 @@ struct Motion {
   var bend: Double {
     let root = anchor
     let axis = tip - root
-    let inward =
-      Point(x: min(size.width, max(0, root.x)), y: min(size.height, max(0, root.y))) - root
+    // Average the tangent over a stretch of perimeter. The nearest-edge
+    // normal starts rotating abruptly where a straight meets a corner.
+    let path = Perimeter(size: size)
+    let span = min(480, min(size.width, size.height) * 0.45)
+    let inward = (path.point(position + span) - path.point(position - span)).normal
     let normal = axis.normal * (1 / max(1, axis.length))
     func lateral(_ p: Point) -> Double { p.x * normal.x + p.y * normal.y }
     let turn = lateral(inward) / max(1, inward.length)
     let drag = lateral(trailingTip - tip)
-    let limit = min(260, axis.length * 0.4)
+    let limit = 260 * tanh(axis.length / 650)
     return limit * tanh(turn * 1.6 + drag / max(1, limit) * 0.5) * smooth(extensionAmount)
   }
   init(size: CGSize) { self.size = size }
