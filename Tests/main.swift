@@ -1,5 +1,17 @@
 import AppKit
 
+// The last S-bend stays visible even at full reach, with a smooth join at both ends.
+for snake in [true, false] {
+  for time in stride(from: 0.0, through: 6.0, by: 0.1) {
+    let neck = Neck(length: 1600, time: time, snake: snake)
+    precondition(neck.offset(neck.span * 0.25) < -20)
+    precondition(neck.offset(neck.span * 0.75) > 20)
+    precondition(abs(neck.offset(0.01)) < 0.001)
+    precondition(abs(neck.offset(neck.span - 0.01)) < 0.001)
+    precondition(neck.offset(neck.span + 1) == 0)
+  }
+}
+
 var m = Motion(size: CGSize(width: 1200, height: 900))
 for (edge, target) in [
   (Edge.left, Point(x: 320, y: 400)), (.top, Point(x: 600, y: 850)),

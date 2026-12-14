@@ -24,9 +24,9 @@ private let reds = [
   0xd38a72, 0x944539, 0xe8ccba, 0xfff8eb, 0xbf705f,
 ].map(color)
 
-private let greens = [
-  0x102e29, 0x19503e, 0x26745a, 0x45985c, 0x81ba59,
-  0xd4de84, 0xffbb46, 0xfff4cb, 0x0b191b, 0xd93950,
+private let browns = [
+  0x180f0d, 0x241713, 0x34211a, 0x472d21, 0x563829,
+  0xb6a18c, 0xe0d5bf, 0xfff9ef, 0x0d0908, 0x662238,
 ].map(color)
 
 private func color(_ hex: Int) -> CGColor {
@@ -44,13 +44,29 @@ private struct Section {
   }
 }
 
+// Shape the last two bends by distance from the curl. On long reaches
+// this keeps the neck moving even where the main body wave has faded.
+struct Neck {
+  let span, amplitude: Double
+  init(length: Double, time: Double, snake: Bool) {
+    let phase = time * (snake ? 2.05 : 1.55)
+    span = min(length, 304 + 32 * sin(phase))
+    amplitude = min(1, pow(span / 255, 2)) * (38 + 8 * cos(phase))
+  }
+  func offset(_ d: Double) -> Double {
+    guard d < span else { return 0 }
+    let u = d / span
+    return -amplitude * sin(2 * .pi * u) * sin(.pi * u)
+  }
+}
+
 // The origin is the pointer. Local +x runs from the chosen edge toward it.
 func drawArm(
   _ g: CGContext, reach: Double, time: Double, speed: Double, bend: Double = 0,
   style: Style = .tentacle
 ) {
   let snake = style == .snake
-  let palette = snake ? greens : reds
+  let palette = snake ? browns : reds
   let length = max(1, reach + 96)
   let loop = (snake ? 48.0 : 37.0) + 2 * sin(time * 1.7) + 8 * speed
   let snakeSweep = 1.85 + 1.8 * smooth((length - 112) / 95)
@@ -58,6 +74,7 @@ func drawArm(
   var points = [Point]()
   var radii = [Double]()
   let count = max(36, Int(length / 3))
+  let neck = Neck(length: length, time: time, snake: snake)
   for i in 0...count {
     let t = Double(i) / Double(count)
     let wave =
@@ -66,16 +83,18 @@ func drawArm(
     // This cubic peaks one third of the way from the base and joins
     // the curl with a horizontal tangent.
     let bow = 6.75 * t * (1 - t) * (1 - t) * bend
-    let y = -loop * smooth(t) + bow + wave * pow(sin(.pi * t), 2)
+    let d = (1 - t) * length
+    let blend = smooth(d / neck.span)
+    let y = -loop * smooth(t) + bow + wave * pow(sin(.pi * t), 2) * blend + neck.offset(d)
     points.append(Point(x: (t - 1) * length, y: y))
-    radii.append(snake ? 13 + 4 * smooth(1 - t) : 11 + min(36, length * 0.085) * pow(1 - t, 1.18))
+    radii.append(snake ? 12 + 4 * smooth(1 - t) : 11 + min(36, length * 0.085) * pow(1 - t, 1.18))
   }
   for i in 1...76 {
     let t = Double(i) / 76
     let angle = sweep * t
     let r = loop - (loop - (snake ? 40 : 20)) * smooth(t)
     points.append(Point(x: r * sin(angle), y: -r * cos(angle)))
-    radii.append(snake ? 13 - 2 * t : 11 - 8.5 * t)
+    radii.append(snake ? 12 - 3 * smooth(t) : 11 - 8.5 * t)
   }
   var sections = [Section]()
   // Measure roll from the curl so extra arc length in a deep bend
@@ -111,7 +130,7 @@ func drawArm(
   for s in sections { g.addLine(to: s.edge(-1)) }
   for s in sections.reversed() { g.addLine(to: s.edge(1)) }
   g.setStrokeColor(palette[0])
-  g.setLineWidth(3.6)
+  g.setLineWidth(snake ? 2 : 3.6)
   g.strokePath()
   oval(0, end.center, 4.25, 4.25)
   band(1, { $0.edge(-1) }, { $0.edge(1) })
@@ -168,60 +187,89 @@ func drawArm(
 }
 
 private func drawSnake(_ g: CGContext, sections: [Section], time: Double) {
-  // Trace diamonds across the actual bends, spaced by distance from the head.
-  var outer = [Point]()
-  var inner = [Point]()
+  // Work back from the head so the rings follow the spine through bends.
   var distance = 0.0
-  var previous = sections.last!.center
-  var stripe = 0
-  func fillMark(_ points: [Point], _ index: Int) {
-    guard !points.isEmpty else { return }
-    g.beginPath()
-    g.addLines(between: points)
-    g.closePath()
-    g.setFillColor(greens[index])
-    g.fillPath()
+  var nextRing = 25.0
+  var ring = 0.0
+  var previous = sections.last!
+  var nextScale = 0.0
+  var row = 0
+  let scales = CGMutablePath()
+  g.saveGState()
+  g.beginPath()
+  g.move(to: sections[0].edge(-1))
+  for s in sections { g.addLine(to: s.edge(-1)) }
+  for s in sections.reversed() { g.addLine(to: s.edge(1)) }
+  g.closePath()
+  g.clip()
+  for section in sections.reversed().dropFirst() {
+    let delta = section.center - previous.center
+    let step = delta.length
+    func sample(_ at: Double) -> Section {
+      let t = (at - distance) / step
+      return Section(
+        center: previous.center + delta * t,
+        tangent: previous.tangent + (section.tangent - previous.tangent) * t,
+        radius: previous.radius + (section.radius - previous.radius) * t, roll: 0)
+    }
+    if nextRing <= distance + step {
+      let s = sample(nextRing)
+      let width = 5.7 + 1.5 * sin(4.3 * ring)
+      // The white scales follow a slightly irregular arc over the back.
+      func border(_ v: Double, _ side: Double) -> Point {
+        let along = 4.0 * v * v + 2.6 * v * sin(ring * 2.3) + 0.7 * sin(v * 9 + ring)
+        let w = width * (0.94 + 0.22 * v * v + 0.10 * sin(v * 7 + ring * 3))
+        return s.edge(v) + s.tangent * (along + side * w)
+      }
+      for (lo, hi, index) in [(-1.0, 1.0, 5), (-0.96, 0.76, 6), (-0.79, 0.36, 7)] {
+        g.beginPath()
+        g.move(to: border(lo, -1))
+        for i in 0...20 { g.addLine(to: border(lo + (hi - lo) * Double(i) / 20, 1)) }
+        for i in (0...20).reversed() { g.addLine(to: border(lo + (hi - lo) * Double(i) / 20, -1)) }
+        g.closePath()
+        g.setFillColor(browns[index])
+        g.fillPath()
+      }
+      ring += 1
+      nextRing += 46 + 6 * sin(ring * 2.7)
+    }
+    while nextScale <= distance + step {
+      let s = sample(nextScale)
+      for i in -3...3 {
+        let v = (Double(i) + (row % 2 == 0 ? -0.25 : 0.25)) * 0.25
+        let p = s.edge(v)
+        scales.move(to: p + s.tangent * 1.4 - s.tangent.normal * 1.1)
+        scales.addLine(to: p - s.tangent * 0.8)
+        scales.addLine(to: p + s.tangent * 1.4 + s.tangent.normal * 1.1)
+      }
+      nextScale += 3.6
+      row += 1
+    }
+    distance += step
+    previous = section
   }
-  for s in sections.reversed() {
-    distance += (s.center - previous).length
-    previous = s.center
-    let phase = (distance + 12) / 34
-    if Int(phase) != stripe {
-      fillMark(outer, 1)
-      fillMark(inner, 5)
-      outer.removeAll(keepingCapacity: true)
-      inner.removeAll(keepingCapacity: true)
-      stripe = Int(phase)
-    }
-    let width = 1 - abs(phase - floor(phase) - 0.5) * 2
-    let offset = 0.14 * sin(distance / 64 + time * 0.9)
-    if width > 0.14 {
-      let w = (width - 0.14) * 0.83
-      outer.insert(s.edge(offset - w), at: 0)
-      outer.append(s.edge(offset + w))
-    }
-    if width > 0.6 {
-      let w = (width - 0.6) * 0.71
-      inner.insert(s.edge(offset - w), at: 0)
-      inner.append(s.edge(offset + w))
-    }
-  }
+  g.addPath(scales)
+  g.setStrokeColor(browns[8])
+  g.setAlpha(0.18)
+  g.setLineWidth(0.65)
+  g.strokePath()
+  g.restoreGState()
 
   let head = sections.last!
   g.saveGState()
   defer { g.restoreGState() }
   g.translateBy(x: head.center.x, y: head.center.y)
-  g.rotate(by: atan2(head.tangent.y, head.tangent.x) + 0.55 + 0.08 * sin(time * 2))
+  g.rotate(by: atan2(head.tangent.y, head.tangent.x) + 0.32 + 0.08 * sin(time * 2))
   func ellipse(_ index: Int, _ x: Double, _ y: Double, _ a: Double, _ b: Double) {
-    g.setFillColor(greens[index])
+    g.setFillColor(browns[index])
     g.fillEllipse(in: CGRect(x: x - a, y: y - b, width: a * 2, height: b * 2))
   }
   let flick = pow(max(0, sin(time * 3.6)), 3)
   if flick > 0.01 {
-    let x = 20 + 15 * flick
+    let x = 23 + 15 * flick
     let y = 3 * sin(time * 24) * flick
-    g.setStrokeColor(greens[9])
-    g.setLineWidth(2.4)
+    g.setStrokeColor(browns[9])
+    g.setLineWidth(1.4)
     g.beginPath()
     g.move(to: Point(x: 17, y: 0))
     g.addLine(to: Point(x: x, y: y))
@@ -231,21 +279,39 @@ private func drawSnake(_ g: CGContext, sections: [Section], time: Double) {
     }
     g.strokePath()
   }
-  // Broad cheeks, rounded snout and paired golden eyes seen from above.
-  ellipse(0, 0, 0, 19, 17)
-  ellipse(0, 10, 0, 14, 12)
-  ellipse(2, 0, 0, 17, 15)
-  ellipse(3, 2, -1, 16, 14)
-  ellipse(3, 10, 0, 12, 10)
-  ellipse(4, 8, -1, 11, 6)
-  ellipse(2, -6, 0, 6, 4)
-  ellipse(5, -5, 0, 3, 1.7)
+  // Narrow snout, jaw stripes and small lateral eyes.
+  func headShape(_ inset: Double, _ index: Int) {
+    g.beginPath()
+    g.move(to: Point(x: -14, y: 0))
+    for side in [-1.0, 1.0] {
+      func p(_ x: Double, _ y: Double) -> Point { Point(x: x, y: side * y * inset) }
+      if side < 0 {
+        g.addCurve(to: p(0, 12), control1: p(-13, 8), control2: p(-8, 12))
+        g.addCurve(to: p(24 * inset, 0), control1: p(12, 12), control2: p(24 * inset, 8))
+      } else {
+        g.addCurve(to: p(0, 12), control1: p(24 * inset, 8), control2: p(12, 12))
+        g.addCurve(to: p(-14, 0), control1: p(-8, 12), control2: p(-13, 8))
+      }
+    }
+    g.setFillColor(browns[index])
+    g.fillPath()
+  }
+  headShape(1, 0)
+  headShape(0.95, 6)
+  headShape(0.85, 2)
+  headShape(0.72, 3)
   for side in [-1.0, 1.0] {
-    let y = 10.5 * side
-    ellipse(0, 5, y, 6.5, 5.4)
-    ellipse(6, 5, y, 5.1, 4.1)
-    ellipse(8, 6, y, 1.6, 3.9)
-    ellipse(7, 7.4, y - 1.5, 1, 1)
-    ellipse(1, 18, side * 3.2, 1.5, 1)
+    let y = 7.6 * side
+    ellipse(1, 9, y, 4.6, 2.9)
+    ellipse(5, 10, y, 2.5, 2.2)
+    ellipse(8, 10, y, 2.1, 1.9)
+    ellipse(7, 10.7, y - 0.7, 0.55, 0.55)
+    ellipse(0, 19, side * 3, 1, 0.7)
+    g.setStrokeColor(browns[4])
+    g.setLineWidth(1)
+    g.beginPath()
+    g.move(to: Point(x: -9, y: side * 4))
+    g.addQuadCurve(to: Point(x: 16, y: side * 3), control: Point(x: 4, y: side * 8))
+    g.strokePath()
   }
 }
