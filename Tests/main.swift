@@ -12,14 +12,29 @@ for _ in 0..<20 { m.step(target: nil, dt: 1 / 60) }
 precondition(m.area.isEmpty)
 // Trace each corner in both directions, including the perimeter wrap at zero.
 for hz in [60.0, 120.0] {
+  var chase = Motion(size: m.size)
+  let start = Point(x: 25, y: 450)
+  let finish = Point(x: 1175, y: 450)
+  for _ in 0..<Int(hz) { chase.step(target: start, dt: 1 / hz) }
+  let root = chase.anchor
+  for frame in 1...Int(15 * hz) {
+    chase.step(target: finish, dt: 1 / hz)
+    if frame == Int(0.4 * hz) {
+      precondition(chase.anchor == root && (chase.center - finish).length < 1)
+    }
+    if frame == Int(7 * hz) {
+      precondition(abs(chase.bend) > 100 && abs(chase.anchor.x - 600) < 200)
+    }
+  }
+  precondition((chase.anchor - Point(x: 1312, y: 450)).length < 1)
   for x in [0.0, 1200.0] {
     for y in [0.0, 900.0] {
       let corner = Point(x: x, y: y)
       var arm = Motion(size: m.size)
       var closest = Double.infinity
-      for frame in 0...Int(hz * 3) {
+      for frame in 0...Int(hz * 12) {
         let phase = Double(frame) / hz
-        let t = clamp(1 - abs(phase - 1.5))
+        let t = clamp(phase - 0.5) - clamp(phase - 6)
         let target =
           corner
           + Point(x: (x == 0 ? 1 : -1) * (16 + 160 * t), y: (y == 0 ? 1 : -1) * (176 - 160 * t))
@@ -27,7 +42,7 @@ for hz in [60.0, 120.0] {
         arm.step(target: target, dt: 1 / hz)
         if phase < 0.4 { continue }
         precondition(arm.extensionAmount == 1)
-        precondition((arm.anchor - old).length < 1600 / hz)
+        precondition((arm.anchor - old).length < 210 / hz)
         let q = arm.anchor
         let projected = Point(x: min(1200, max(0, q.x)), y: min(900, max(0, q.y)))
         precondition(abs((q - projected).length - 112) < 0.001)

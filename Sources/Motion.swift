@@ -62,13 +62,30 @@ struct Motion {
   var size: CGSize
   private(set) var position = 0.0
   private var velocity = 0.0
+  private var leadTime = 0.0
+  private var trailingTip = Point.zero
+
+  // Start the arm facing into the display. A slower follow point pulls the
+  // middle of the arm behind the tip when the cursor changes direction.
+  var bend: Double {
+    let root = anchor
+    let axis = tip - root
+    let inward =
+      Point(x: min(size.width, max(0, root.x)), y: min(size.height, max(0, root.y))) - root
+    let normal = axis.normal * (1 / max(1, axis.length))
+    func lateral(_ p: Point) -> Double { p.x * normal.x + p.y * normal.y }
+    let turn = lateral(inward) / max(1, inward.length)
+    let drag = lateral(trailingTip - tip)
+    let limit = min(260, axis.length * 0.4)
+    return limit * tanh(turn * 1.6 + drag / max(1, limit) * 0.5) * smooth(extensionAmount)
+  }
   init(size: CGSize) { self.size = size }
   var anchor: Point { Perimeter(size: size).point(position) }
   var center: Point { anchor + (tip - anchor) * smooth(extensionAmount) }
   var area: CGRect {
     if extensionAmount == 0 { return .zero }
     return CGRect(origin: anchor, size: .zero).union(CGRect(origin: center, size: .zero))
-      .insetBy(dx: -160, dy: -160)
+      .insetBy(dx: -160 - abs(bend), dy: -160 - abs(bend))
   }
   mutating func step(target: Point?, dt: Double) {
     guard let target else {
@@ -80,12 +97,15 @@ struct Motion {
     let starting = extensionAmount == 0
     if starting {
       tip = target
+      trailingTip = target
+      leadTime = 0
       speed = 0
       velocity = 0
     }
     let offset = target - tip
     let gain = 1 - exp(-dt * 21)
     tip = tip + offset * gain
+    trailingTip = trailingTip + (tip - trailingTip) * (1 - exp(-dt * 3))
     speed += (clamp(offset.length / 125) - speed) * gain
     if starting || edge.distance(target, size) - nearest.distance(target, size) > 10 {
       edge = nearest
@@ -99,13 +119,28 @@ struct Motion {
     goal += path.delta(from: goal, to: path.position(tip, on: other)) * blend
     if starting { position = goal }
 
-    // Exact critically damped spring step, independent of refresh rate.
+    // Give the tip a head start after resting. Keep moving through subsequent
+    // cursor changes so continuous movement never resets the delay.
     let error = -path.delta(from: position, to: goal)
-    let rate = 17.0
-    let decay = exp(-rate * dt)
-    let impulse = (velocity + rate * error) * dt
-    position += (error + impulse) * decay - error
-    velocity = (velocity - rate * impulse) * decay
+    if abs(error) < 1 && abs(velocity) < 2 {
+      leadTime = 0
+    } else {
+      leadTime += dt
+    }
+    if leadTime >= 0.45 || abs(velocity) >= 2 {
+      // Limit spring acceleration at long range to cruise around half the
+      // perimeter in ~12 seconds, leaving time to ease into the final pose.
+      let rate = 3.0
+      let cruise = path.length / 24
+      let limit = 2 * cruise / rate
+      let displacement = max(-limit, min(limit, error))
+      let decay = exp(-rate * dt)
+      let impulse = (velocity + rate * displacement) * dt
+      position += (displacement + impulse) * decay - displacement
+      velocity = (velocity - rate * impulse) * decay
+    } else {
+      velocity = 0
+    }
     extensionAmount = min(1, extensionAmount + dt * 4)
   }
 }

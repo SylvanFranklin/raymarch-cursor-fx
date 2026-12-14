@@ -23,7 +23,9 @@ final class Canvas: NSView {
     g.saveGState()
     g.translateBy(x: p.x, y: p.y)
     g.rotate(by: atan2(axis.y, axis.x))
-    drawArm(g, reach: (p - motion.anchor).length - 96, time: lastTime, speed: motion.speed)
+    drawArm(
+      g, reach: (p - motion.anchor).length - 96, time: lastTime, speed: motion.speed,
+      bend: motion.bend)
     g.restoreGState()
   }
 }

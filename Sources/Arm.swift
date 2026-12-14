@@ -33,7 +33,7 @@ private struct Section {
 }
 
 // The origin is the pointer. Local +x runs from the chosen edge toward it.
-func drawArm(_ g: CGContext, reach: Double, time: Double, speed: Double) {
+func drawArm(_ g: CGContext, reach: Double, time: Double, speed: Double, bend: Double = 0) {
   let length = max(1, reach + 96)
   let loop = 37 + 2 * sin(time * 1.7) + 8 * speed
   let sweep = 4.9 + 0.28 * sin(time * 1.3) - 1.45 * speed
@@ -43,7 +43,10 @@ func drawArm(_ g: CGContext, reach: Double, time: Double, speed: Double) {
   for i in 0...count {
     let t = Double(i) / Double(count)
     let wave = sin(6.4 * t - 1.45 * time) * min(55, length * 0.083)
-    let y = -loop + wave * pow(sin(.pi * t), 2)
+    // This cubic peaks one third of the way from the base and joins
+    // the curl with a horizontal tangent.
+    let bow = 6.75 * t * (1 - t) * (1 - t) * bend
+    let y = -loop * smooth(t) + bow + wave * pow(sin(.pi * t), 2)
     points.append(Point(x: (t - 1) * length, y: y))
     radii.append(11 + min(36, length * 0.085) * pow(1 - t, 1.18))
   }
@@ -55,12 +58,15 @@ func drawArm(_ g: CGContext, reach: Double, time: Double, speed: Double) {
     radii.append(11 - 8.5 * t)
   }
   var sections = [Section]()
+  // Measure roll from the curl so extra arc length in a deep bend
+  // doesn't spin the cups around the tip.
   var distance = 0.0
+  for i in 1...count { distance -= (points[i] - points[i - 1]).length }
   for i in points.indices {
     let delta = points[min(i + 1, points.count - 1)] - points[max(0, i - 1)]
     if i > 0 { distance += (points[i] - points[i - 1]).length }
     let roll =
-      0.55 + 2.12 * sin((distance - length) / min(85, length * 0.22 + 18) + 1 - time * 0.84)
+      0.55 + 2.12 * sin(distance / min(85, length * 0.22 + 18) + 1 - time * 0.84)
     sections.append(
       Section(center: points[i], tangent: delta * (1 / delta.length), radius: radii[i], roll: roll))
   }
