@@ -152,18 +152,51 @@ for target in [Point.zero, Point(x: 1260, y: 640), Point(x: 1259, y: 320), Point
     precondition(arm.allSatisfy { $0.x.isFinite && $0.y.isFinite })
   }
 }
-var sizes = Set<Int>()
-for frame in 0..<480 {
-  let flock = Flock(scene, time: Double(frame) / 30)
-  sizes.insert(flock.birds.count)
-  precondition((2...7).contains(flock.birds.count))
-  for bird in flock.birds {
-    precondition(bird.heading.isFinite && (0...1).contains(bird.opacity))
-    precondition((bird.center - scene.tip).length > 60)
+func flockPose(at time: Double) -> Flock {
+  var flock = Flock()
+  for frame in 0...180 {
+    flock.update(
+      target: scene.tip, size: scene.size, time: time - 3 + Double(frame) / 60, dt: 1 / 60)
   }
+  return flock
 }
-precondition(sizes.count >= 2)
-precondition(Flock(Motion(size: scene.size), time: 5).birds.isEmpty)
+
+for hz in [30.0, 60, 120] {
+  let dt = 1 / hz
+  var flock = Flock()
+  var departures = 0
+  let screen = CGRect(origin: .zero, size: scene.size)
+  for frame in 0...Int(20 * hz) {
+    let t = Double(frame) * dt
+    let previous = flock.birds
+    flock.update(target: t < 18 ? scene.tip : nil, size: scene.size, time: t, dt: dt)
+    for old in previous {
+      if let bird = flock.birds.first(where: { $0.id == old.id }) {
+        precondition(abs(bird.bank) < .pi / 2)
+        precondition(abs(bird.bank - old.bank) <= 4.81 * dt)
+        precondition((bird.center - old.center).length < 1200 * dt)
+      } else {
+        departures += 1
+        // Even at the last sampled frame, any remaining overlap is at
+        // most one step of flight.
+        precondition(!screen.insetBy(dx: 1200 * dt, dy: 1200 * dt).intersects(old.bounds))
+      }
+    }
+  }
+  precondition(departures >= 7 && flock.birds.isEmpty)
+  var chasing = flockPose(at: 5)
+  var stationary = chasing
+  let jump = scene.tip + Point(x: 400, y: 100)
+  for frame in 1...Int(2 * hz) {
+    let t = Double(frame) * dt
+    chasing.update(target: jump, size: scene.size, time: 5 + t, dt: dt)
+    stationary.update(target: scene.tip, size: scene.size, time: 5 + t, dt: dt)
+    if t < 0.16 {
+      precondition(chasing.birds.map(\.center) == stationary.birds.map(\.center))
+    }
+  }
+  precondition(chasing.birds.filter { ($0.center - jump).length < 180 }.count >= 2)
+}
 let flock = CommandLine.arguments.contains("--flock")
 let gallery = CommandLine.arguments.contains("--gallery")
 let width = flock ? 740 : octopus ? 1260 : 680
@@ -178,7 +211,7 @@ if octopus || flock {
   let time = Double(CommandLine.arguments.last!) ?? 8
   if flock {
     g.translateBy(x: 370 - scene.tip.x, y: 260 - scene.tip.y)
-    Flock(scene, time: time).draw(g)
+    flockPose(at: time).draw(g)
   } else {
     Octopus(scene, time: time).draw(g)
   }
@@ -195,7 +228,7 @@ if octopus || flock {
       g.clip(to: CGRect(x: -340, y: -90, width: 680, height: 180))
       g.scaleBy(x: 0.48, y: 0.48)
       g.translateBy(x: -scene.tip.x, y: -scene.tip.y)
-      Flock(scene, time: 3.5).draw(g)
+      flockPose(at: 3.5).draw(g)
       g.translateBy(x: scene.tip.x, y: scene.tip.y)
     } else if gallery && Style.allCases[i] == .octopus {
       g.translateBy(x: -d, y: -86)

@@ -4,7 +4,7 @@ final class Canvas: NSView {
   var style = Style.tentacle
   var motion = Motion(size: .zero)
   private var octopus: Octopus?
-  private var flock: Flock?
+  private var flock = Flock()
   var lastTime = 0.0
   @objc func tick(_ link: CADisplayLink) {
     guard let window else { return }
@@ -12,13 +12,15 @@ final class Canvas: NSView {
     let dt = min(0.05, max(0, now - lastTime))
     lastTime = now
     let mouse = NSEvent.mouseLocation
+    let target = window.frame.contains(mouse) ? mouse - window.frame.origin : nil
     let old = motion.area
-    motion.update(
-      target: window.frame.contains(mouse) ? mouse - window.frame.origin : nil, now: now, dt: dt)
+    let previousAmount = motion.extensionAmount
+    motion.update(target: target, now: now, dt: dt)
     if style == .flock {
-      flock?.regions.forEach { setNeedsDisplay($0) }
-      flock = Flock(motion, time: now)
-      flock?.regions.forEach { setNeedsDisplay($0) }
+      flock.regions.forEach { setNeedsDisplay($0) }
+      let retreating = motion.extensionAmount == 0 || motion.extensionAmount < previousAmount
+      flock.update(target: retreating ? nil : target, size: motion.size, time: now, dt: dt)
+      flock.regions.forEach { setNeedsDisplay($0) }
       return
     }
     if style == .octopus {
@@ -33,8 +35,8 @@ final class Canvas: NSView {
   override func draw(_ rect: NSRect) {
     guard let g = NSGraphicsContext.current?.cgContext else { return }
     g.clear(rect)
+    if style == .flock { return flock.draw(g) }
     guard motion.extensionAmount > 0 else { return }
-    if let flock { return flock.draw(g) }
     if let octopus { return octopus.draw(g) }
     let p = motion.center
     let axis = motion.tip - motion.anchor

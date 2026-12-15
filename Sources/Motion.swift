@@ -69,7 +69,7 @@ struct Motion {
   private(set) var position = 0.0
   private var velocity = 0.0
   private var leadTime = 0.0
-  private(set) var trailingTip = Point.zero
+  private var trailingTip = Point.zero
 
   // Start the arm facing into the display. A slower follow point pulls the
   // middle of the arm behind the tip when the cursor changes direction.

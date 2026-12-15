@@ -2,8 +2,13 @@ import AppKit
 
 struct Flock {
   struct Bird {
-    let center: Point
-    let heading, scale, beat, opacity: Double
+    let id: Int
+    var center: Point
+    var velocity = Point.zero
+    var bank = 0.0
+    var scale = 0.16
+    var beat = 0.0
+    var leaving = false
     var bounds: CGRect {
       let r = 300 * scale + 2
       return CGRect(x: center.x - r, y: center.y - r, width: 2 * r, height: 2 * r)
@@ -11,62 +16,88 @@ struct Flock {
   }
 
   private(set) var birds = [Bird]()
+  private var history = [(time: Double, point: Point)]()
   var regions: [CGRect] { birds.map(\.bounds) }
 
-  init(_ motion: Motion, time: Double) {
-    guard motion.extensionAmount > 0 else { return }
-    let screen = CGRect(origin: .zero, size: motion.size)
-    let amount = smooth(motion.extensionAmount)
-    // Leave room for the far side of the orbit near the edges of a display.
-    let inset = 74.0
-    let focus = Point(
-      x: min(motion.size.width - inset, max(inset, motion.tip.x)),
-      y: min(motion.size.height - inset, max(inset, motion.tip.y)))
+  // Start on the ray from the orbit through the padded screen boundary.
+  private func arrival(_ focus: Point, _ direction: Point, _ size: CGSize) -> Point {
+    func distance(_ x: Double, _ dx: Double, _ limit: Double) -> Double {
+      if abs(dx) < 0.0001 { return .infinity }
+      return ((dx > 0 ? limit + 72 : -72) - x) / dx
+    }
+    let dx = distance(focus.x, direction.x, size.width)
+    let dy = distance(focus.y, direction.y, size.height)
+    return focus + direction * min(dx, dy)
+  }
+
+  mutating func update(target: Point?, size: CGSize, time: Double, dt: Double) {
+    let screen = CGRect(origin: .zero, size: size)
+    if let target {
+      let focus = Point(
+        x: min(size.width - 74, max(74, target.x)), y: min(size.height - 74, max(74, target.y)))
+      history.append((time, focus))
+      history.removeAll { $0.time < time - 0.45 }
+    } else {
+      history.removeAll(keepingCapacity: true)
+    }
+    var next = [Bird]()
     for i in 0..<7 {
       let k = Double(i)
-      let phase = 2 * Double.pi * k / 7
       let age = (time + k * 2.33).truncatingRemainder(dividingBy: 16)
-      let stay = 11.8 + 2.0 * cos(k * 2.4)
-      guard age < stay else { continue }
-
-      // Peel away on a tangent. The turn slows as the bird travels farther
-      // from the flock so its wingtips don't whip around the screen.
-      func offset(_ dt: Double) -> Point {
-        let t = time + dt
-        let incoming = max(0, 1.95 - age - dt)
-        let outgoing = max(0, age + dt - stay + 1.95)
-        let flight = outgoing - incoming
-        let orbit = t - flight + atan(flight * 1.8) / 1.8
-        let angle = orbit * 1.14 + phase * 3 + 0.19 * sin(orbit * 1.47 + k)
-        let radius = 116 + 18 * sin(1.63 * t + k) + 17 * cos(k * 2.8)
-        let distance = radius + 165 * flight * flight + (1 - amount) * (420 + 38 * k)
-        return Point(x: cos(angle) * distance, y: sin(angle) * distance * 0.83)
+      let active = target != nil && age < 10.5 + 1.6 * cos(k * 2.4)
+      let existing = birds.first { $0.id == i }
+      if !active && existing == nil { continue }
+      let delay = 0.16 + 0.028 * k
+      let focus = history.last { $0.time <= time - delay }?.point ?? history.first?.point ?? .zero
+      let phase = 2 * Double.pi * k / 7
+      let angle = time * 1.14 + phase * 3 + 0.19 * sin(time * 1.47 + k)
+      let radial = Point(x: cos(angle), y: sin(angle))
+      var bird = existing ?? Bird(id: i, center: arrival(focus, radial, size))
+      let cruising = 660 + 31 * k
+      let desired: Point
+      if active && !bird.leaving {
+        // Steer toward a moving point on an ellipse. Limit pursuit speed even
+        // for a jump across displays, and match the orbit's speed on arrival.
+        let radius = 116 + 18 * sin(1.63 * time + k) + 17 * cos(k * 2.8)
+        let orbit = Point(x: radial.x, y: radial.y * 0.83) * radius
+        let tangent = Point(x: -radial.y, y: radial.x * 0.83) * (radius * 1.14)
+        let pursuit = (focus + orbit - bird.center) * 4 + tangent
+        desired = pursuit * min(1, cruising / max(1, pursuit.length))
+      } else {
+        // Continue on the current tangent, independent of subsequent mouse
+        // movement. Retire only after the entire silhouette has crossed.
+        bird.leaving = true
+        let course = bird.velocity.length > 1 ? bird.velocity * (1 / bird.velocity.length) : radial
+        desired = course * max(cruising, hypot(size.width, size.height) * 0.77)
       }
-      // Each bird catches up at a slightly different rate after a mouse move.
-      let lag = (motion.trailingTip - motion.tip) * (0.17 + 0.05 * k)
-      let center = focus + offset(0) + lag
-      let velocity = offset(0.01) - offset(-0.01)
-      let beat = time * (10.2 + 0.45 * k) + k * 2 + 0.8 * sin(time * 3 + k)
-      let size = 0.155 + 0.025 * cos(phase * 2) + 0.012 * sin(time + k)
-      let opacity = smooth(min(age, stay - age) / 0.65) * smooth(amount * 2)
-      let bird = Bird(
-        center: center, heading: atan2(velocity.y, velocity.x), scale: size, beat: beat,
-        opacity: opacity)
-      if screen.intersects(bird.bounds) { birds.append(bird) }
+      bird.velocity = bird.velocity + (desired - bird.velocity) * (1 - exp(-dt * 7))
+      bird.center = bird.center + bird.velocity * dt
+      if bird.leaving && !screen.intersects(bird.bounds) { continue }
+
+      // Bank through upright on reversals. A descending bird pitches toward
+      // the viewer instead of rolling its head underneath its tail.
+      let v = bird.velocity
+      let turn = -atan2(v.x, 32 + max(0, v.y))
+      let change = (turn - bird.bank) * (1 - exp(-dt * 9))
+      bird.bank += min(dt * 4.8, max(-dt * 4.8, change))
+      bird.beat = time * (10.2 + 0.45 * k) + k * 2 + 0.8 * sin(time * 3 + k)
+      bird.scale = 0.155 + 0.025 * cos(phase * 2) + 0.012 * sin(time + k)
+      next.append(bird)
     }
+    birds = next
   }
 
   func draw(_ g: CGContext) {
     for bird in birds {
       g.saveGState()
       g.translateBy(x: bird.center.x, y: bird.center.y)
-      g.rotate(by: bird.heading - .pi / 2 - 0.26)
-      g.scaleBy(x: bird.scale, y: -bird.scale)
+      g.rotate(by: bird.bank)
+      let dive = clamp(-bird.velocity.y / max(120, bird.velocity.length))
+      g.scaleBy(x: bird.scale, y: bird.scale * (1 - 0.36 * dive))
+      g.rotate(by: -0.26)
+      g.scaleBy(x: 1, y: -1)
       g.translateBy(x: -226, y: -188)
-      g.setAlpha(bird.opacity)
-      if bird.opacity < 1 { g.beginTransparencyLayer(auxiliaryInfo: nil) }
-      drawBird(g, beat: bird.beat)
-      if bird.opacity < 1 { g.endTransparencyLayer() }
+      drawBird(g, beat: bird.beat, bank: bird.bank)
       g.restoreGState()
     }
   }
@@ -78,7 +109,7 @@ private let turquoise = color(0x59b6d4)
 
 // The body and tail use the coordinates of the supplied drawing. The wing
 // joints move separately, with the outer feathers trailing the downstroke.
-private func drawBird(_ g: CGContext, beat: Double) {
+private func drawBird(_ g: CGContext, beat: Double, bank: Double) {
   g.setLineJoin(.round)
   g.setLineCap(.round)
   g.setStrokeColor(umber)
@@ -93,8 +124,9 @@ private func drawBird(_ g: CGContext, beat: Double) {
     let left = side < 0
     let shoulder = left ? p(193, 164) : p(222, 153)
     let base = left ? p(236, 264) : p(285, 244)
-    let fold = (1 - cos(beat + side * 0.11)) * 0.5
-    let fan = (1 - cos(beat - 0.54 + side * 0.11)) * 0.5
+    let tuck = 0.38 * max(0, side * sin(bank))
+    let fold = tuck + (1 - tuck) * (1 - cos(beat + side * 0.11)) * 0.5
+    let fan = tuck + (1 - tuck) * (1 - cos(beat - 0.54 + side * 0.11)) * 0.5
     let wrist = shoulder + p(side * (95 - 30 * fold), -52 + 58 * fold)
     let tip = wrist + p(side * (87 - 51 * fan), -64 + 105 * fan)
     let elbow = wrist + p(-side * 24, 39 - 10 * fold)
