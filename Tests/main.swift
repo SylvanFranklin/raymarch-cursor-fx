@@ -107,6 +107,27 @@ for hz in [60.0, 120.0] {
     }
   }
 }
+// Trace a full turn in both directions, including the perimeter seam.
+for size in [CGSize(width: 1260, height: 640), CGSize(width: 900, height: 1440)] {
+  let path = Perimeter(size: size)
+  for step in [-1.0, 1.0] {
+    var previous = OctopusEntry(path, 0)
+    var velocity = Point.zero
+    for i in 1...Int(path.length.rounded(.up)) {
+      let entry = OctopusEntry(path, Double(i) * step)
+      let movement = entry.edge - previous.edge
+      // Keep translating while turning, with no abrupt change in speed or heading.
+      precondition(movement.length > 0.55 && movement.length < 1.01)
+      precondition((entry.inward - previous.inward).length < 0.0032)
+      if i > 1 { precondition((movement - velocity).length < 0.02) }
+      let root = entry.edge - entry.inward * 24
+      precondition(!CGRect(origin: .zero, size: size).contains(root))
+      previous = entry
+      velocity = movement
+    }
+  }
+}
+
 let octopus = CommandLine.arguments.contains("--octopus")
 var scene = Motion(size: CGSize(width: 1260, height: 640))
 for _ in 0..<120 { scene.step(target: Point(x: 630, y: 292), dt: 1 / 60) }

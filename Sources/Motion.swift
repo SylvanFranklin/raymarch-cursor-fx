@@ -34,6 +34,12 @@ struct Perimeter {
     (end - start).remainder(dividingBy: length)
   }
 
+  // Average the tangent across a span so rotation eases in and out of corners.
+  func inward(at position: Double, span: Double) -> Point {
+    let normal = (point(position + span) - point(position - span)).normal
+    return normal * (1 / max(1, normal.length))
+  }
+
   func point(_ position: Double) -> Point {
     var d = position.truncatingRemainder(dividingBy: length)
     if d < 0 { d += length }
@@ -70,14 +76,12 @@ struct Motion {
   var bend: Double {
     let root = anchor
     let axis = tip - root
-    // Average the tangent over a stretch of perimeter. The nearest-edge
-    // normal starts rotating abruptly where a straight meets a corner.
     let path = Perimeter(size: size)
     let span = min(480, min(size.width, size.height) * 0.45)
-    let inward = (path.point(position + span) - path.point(position - span)).normal
+    let inward = path.inward(at: position, span: span)
     let normal = axis.normal * (1 / max(1, axis.length))
     func lateral(_ p: Point) -> Double { p.x * normal.x + p.y * normal.y }
-    let turn = lateral(inward) / max(1, inward.length)
+    let turn = lateral(inward)
     let drag = lateral(trailingTip - tip)
     let limit = 260 * tanh(axis.length / 650)
     return limit * tanh(turn * 1.6 + drag / max(1, limit) * 0.5) * smooth(extensionAmount)

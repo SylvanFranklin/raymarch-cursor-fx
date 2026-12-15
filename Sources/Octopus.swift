@@ -6,19 +6,21 @@ private let shadow = color(0x637e9c)
 
 // Sample the same sliding perimeter as the other effects, but give each
 // arm its own entry point and inward direction, including around corners.
-private struct Entry {
+struct OctopusEntry {
   let edge, inward: Point
   init(_ path: Perimeter, _ position: Double) {
-    let p = path.point(position)
-    edge = Point(x: min(path.size.width, max(0, p.x)), y: min(path.size.height, max(0, p.y)))
-    inward = (edge - p) * (1 / path.radius)
+    // Project from the moving perimeter along the eased direction. Clamping
+    // to the screen would pin every entry to one point throughout the arc.
+    let span = min(340, min(path.size.width, path.size.height) * 0.5)
+    inward = path.inward(at: position, span: span)
+    edge = path.point(position) + inward * path.radius
   }
 }
 
 private let curlSteps = 32
 
 struct Octopus {
-  private let head: Entry
+  private let head: OctopusEntry
   let peek: Double
   private let sway: Double
   private(set) var arms = [[Point]]()
@@ -28,7 +30,7 @@ struct Octopus {
   init(_ motion: Motion, time: Double) {
     let path = Perimeter(size: motion.size)
     let amount = smooth(motion.extensionAmount)
-    head = Entry(path, motion.position)
+    head = OctopusEntry(path, motion.position)
     sway = 0.09 * sin(time * 0.83)
     peek = amount * (116 + 31 * sin(time * 0.91) + 10 * sin(time * 1.57))
     regions.append(CGRect(origin: head.edge, size: .zero).insetBy(dx: -180, dy: -180))
@@ -46,7 +48,7 @@ struct Octopus {
       let extensionFraction = visible * amount
       guard extensionFraction > 0 else { continue }
       let spacing = 110 + 141 * Double(i / 2) + 23 * sin(phase * 0.32)
-      let entry = Entry(path, motion.position + side * spacing * scale)
+      let entry = OctopusEntry(path, motion.position + side * spacing * scale)
       let root = entry.edge - entry.inward * 24
       let target: Point
       let radius: Double
