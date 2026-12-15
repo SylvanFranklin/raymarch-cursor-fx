@@ -152,18 +152,36 @@ for target in [Point.zero, Point(x: 1260, y: 640), Point(x: 1259, y: 320), Point
     precondition(arm.allSatisfy { $0.x.isFinite && $0.y.isFinite })
   }
 }
+var sizes = Set<Int>()
+for frame in 0..<480 {
+  let flock = Flock(scene, time: Double(frame) / 30)
+  sizes.insert(flock.birds.count)
+  precondition((2...7).contains(flock.birds.count))
+  for bird in flock.birds {
+    precondition(bird.heading.isFinite && (0...1).contains(bird.opacity))
+    precondition((bird.center - scene.tip).length > 60)
+  }
+}
+precondition(sizes.count >= 2)
+precondition(Flock(Motion(size: scene.size), time: 5).birds.isEmpty)
+let flock = CommandLine.arguments.contains("--flock")
 let gallery = CommandLine.arguments.contains("--gallery")
-let width = octopus ? 1260 : 680
-let height = octopus ? 640 : gallery ? Style.allCases.count * 192 + 28 : 790
+let width = flock ? 740 : octopus ? 1260 : 680
+let height = flock ? 520 : octopus ? 640 : gallery ? Style.allCases.count * 192 + 28 : 790
 let g = CGContext(
   data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
   space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
 g.setFillColor(CGColor(gray: 0.9, alpha: 1))
 g.fill(CGRect(x: 0, y: 0, width: width, height: height))
 let single: Style = CommandLine.arguments.contains("--tentacle") ? .tentacle : .snake
-if octopus {
+if octopus || flock {
   let time = Double(CommandLine.arguments.last!) ?? 8
-  Octopus(scene, time: time).draw(g)
+  if flock {
+    g.translateBy(x: 370 - scene.tip.x, y: 260 - scene.tip.y)
+    Flock(scene, time: time).draw(g)
+  } else {
+    Octopus(scene, time: time).draw(g)
+  }
   g.setFillColor(CGColor(gray: 0, alpha: 1))
   g.fillEllipse(in: CGRect(x: scene.tip.x - 3, y: scene.tip.y - 3, width: 6, height: 6))
 } else {
@@ -172,7 +190,14 @@ if octopus {
   for (i, d) in lengths.enumerated() {
     g.saveGState()
     g.translateBy(x: d, y: gallery ? Double(height - 110) - Double(i) * 192 : 688 - Double(i) * 195)
-    if gallery && Style.allCases[i] == .octopus {
+    if gallery && Style.allCases[i] == .flock {
+      g.translateBy(x: 340 - d, y: 0)
+      g.clip(to: CGRect(x: -340, y: -90, width: 680, height: 180))
+      g.scaleBy(x: 0.48, y: 0.48)
+      g.translateBy(x: -scene.tip.x, y: -scene.tip.y)
+      Flock(scene, time: 3.5).draw(g)
+      g.translateBy(x: scene.tip.x, y: scene.tip.y)
+    } else if gallery && Style.allCases[i] == .octopus {
       g.translateBy(x: -d, y: -86)
       g.clip(to: CGRect(x: 0, y: 0, width: 680, height: 180))
       g.scaleBy(x: 0.54, y: 0.54)

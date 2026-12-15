@@ -17,6 +17,7 @@ func smooth(_ x: Double) -> Double {
 enum Style: String, CaseIterable {
   case tentacle = "Tentacle"
   case octopus = "Octopus"
+  case flock = "Flock"
   case coral = "Coral Snake"
   case python = "Green Tree Python"
   case milk = "Milk Snake"
@@ -25,7 +26,7 @@ enum Style: String, CaseIterable {
 
   fileprivate var palette: [CGColor] {
     switch self {
-    case .tentacle, .octopus: return reds
+    case .tentacle, .octopus, .flock: return reds
     case .snake: return browns
     case .coral: return coralColors
     case .python: return pythonColors
@@ -286,7 +287,7 @@ private func drawSnake(_ g: CGContext, sections: [Section], time: Double, style:
       case .copper:
         mark(16, [5, 6])
         mark(11, [6, 7])
-      case .tentacle, .octopus: break
+      case .tentacle, .octopus, .flock: break
       }
       ring += 1
       nextRing += (style == .python ? 23 : style == .milk ? 57 : 46) + 5 * sin(ring * 2.7)

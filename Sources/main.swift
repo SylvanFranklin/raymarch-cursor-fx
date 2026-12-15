@@ -4,6 +4,7 @@ final class Canvas: NSView {
   var style = Style.tentacle
   var motion = Motion(size: .zero)
   private var octopus: Octopus?
+  private var flock: Flock?
   var lastTime = 0.0
   @objc func tick(_ link: CADisplayLink) {
     guard let window else { return }
@@ -14,6 +15,12 @@ final class Canvas: NSView {
     let old = motion.area
     motion.update(
       target: window.frame.contains(mouse) ? mouse - window.frame.origin : nil, now: now, dt: dt)
+    if style == .flock {
+      flock?.regions.forEach { setNeedsDisplay($0) }
+      flock = Flock(motion, time: now)
+      flock?.regions.forEach { setNeedsDisplay($0) }
+      return
+    }
     if style == .octopus {
       octopus?.regions.forEach { setNeedsDisplay($0) }
       octopus = motion.extensionAmount > 0 ? Octopus(motion, time: now) : nil
@@ -27,6 +34,7 @@ final class Canvas: NSView {
     guard let g = NSGraphicsContext.current?.cgContext else { return }
     g.clear(rect)
     guard motion.extensionAmount > 0 else { return }
+    if let flock { return flock.draw(g) }
     if let octopus { return octopus.draw(g) }
     let p = motion.center
     let axis = motion.tip - motion.anchor
@@ -91,7 +99,13 @@ final class App: NSObject, NSApplicationDelegate {
   func updateMenu() {
     let selected = visible ? style.rawValue : "None"
     UserDefaults.standard.set(selected, forKey: "SelectedEffect")
-    item.button?.title = visible ? (style == .tentacle || style == .octopus ? "🐙" : "🐍") : "⊘"
+    let icon =
+      switch style {
+      case .flock: "🕊️"
+      case .tentacle, .octopus: "🐙"
+      default: "🐍"
+      }
+    item.button?.title = visible ? icon : "⊘"
     item.menu?.items.first?.title = (visible ? "Hide " : "Show ") + style.rawValue
     for entry in item.menu?.items ?? [] {
       if let name = entry.representedObject as? String {
