@@ -8,14 +8,14 @@ Search **cursor:effects** in Raymarch, then filter or select Tentacle, Octopus, 
 
 Raymarch's personal build supports a native search submenu via the script setting `choices`. Both configurations use `choice_preference = "local.sylvan.Tentacle:SelectedEffect"` to follow the menu bar selection. The Lua command in `~/.config/raymarch/commands/tentacle.lua` and the Mini's shell script use the selected label with spaces replaced by hyphens. For example, `open -g -a "$HOME/tentacle/Tentacle.app" sylvan-tentacle://effects/Green-Tree-Python` sets the effect, starting the app if needed.
 
-Octopus peeks over the screen edge and reaches toward the pointer with four independently waving arms.
+Octopus bobs above the screen edge. Between one and eight arms emerge nearby. Up to two follow the pointer while the others explore independently.
 
 The arm follows the pointer on each display. The tip moves first and the body bends behind it. After about 0.45 seconds the base starts gliding around the outside of the screen. Short moves settle sooner, while a trip halfway around the display takes about 15 seconds. Changing direction mid-glide steers the base without restarting the delay. A 10-point margin near equal distances prevents rapid edge switching. The loop leaves space for the pointer and opens during quick movements. The overlay requests the screen saver window level across Spaces. macOS controls protected system surfaces.
 
 To test edge transitions and render sample poses with a dot marking the cursor, run
 
 ```sh
-swiftc Sources/Arm.swift Sources/Motion.swift Tests/main.swift -o /tmp/tentacle-check
+swiftc Sources/Arm.swift Sources/Motion.swift Sources/Octopus.swift Tests/main.swift -o /tmp/tentacle-check
 /tmp/tentacle-check /tmp/gallery.png --gallery
 /tmp/tentacle-check /tmp/snake.png
 /tmp/tentacle-check /tmp/arms.png --tentacle

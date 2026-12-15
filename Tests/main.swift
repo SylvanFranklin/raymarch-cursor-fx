@@ -107,27 +107,65 @@ for hz in [60.0, 120.0] {
     }
   }
 }
+let octopus = CommandLine.arguments.contains("--octopus")
+var scene = Motion(size: CGSize(width: 1260, height: 640))
+for _ in 0..<120 { scene.step(target: Point(x: 630, y: 292), dt: 1 / 60) }
+var counts = Set<Int>()
+var peeks = [Double]()
+for frame in 0..<360 {
+  let pose = Octopus(scene, time: Double(frame) / 6)
+  peeks.append(pose.peek)
+  counts.insert(pose.arms.count)
+  precondition((1...2).contains(pose.followers))
+  precondition(pose.regions.count == pose.arms.count + 1)
+  for region in pose.regions { precondition(!region.isInfinite && !region.isNull) }
+}
+precondition(counts == Set(1...8))
+precondition(peeks.min()! < 90 && peeks.max()! > 150)
+for target in [Point.zero, Point(x: 1260, y: 640), Point(x: 1259, y: 320), Point(x: 50, y: 639)] {
+  var corner = Motion(size: scene.size)
+  for _ in 0..<120 { corner.step(target: target, dt: 1 / 60) }
+  let pose = Octopus(corner, time: 6)
+  for arm in pose.arms {
+    precondition(!CGRect(origin: .zero, size: scene.size).contains(arm[0]))
+    precondition(arm.allSatisfy { $0.x.isFinite && $0.y.isFinite })
+  }
+}
 let gallery = CommandLine.arguments.contains("--gallery")
-let height = gallery ? Style.allCases.count * 192 + 28 : 790
+let width = octopus ? 1260 : 680
+let height = octopus ? 640 : gallery ? Style.allCases.count * 192 + 28 : 790
 let g = CGContext(
-  data: nil, width: 680, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+  data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
   space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
 g.setFillColor(CGColor(gray: 0.9, alpha: 1))
-g.fill(CGRect(x: 0, y: 0, width: 680, height: height))
-let single: Style =
-  CommandLine.arguments.contains("--octopus")
-  ? .octopus : (CommandLine.arguments.contains("--tentacle") ? .tentacle : .snake)
-let lengths =
-  gallery ? Array(repeating: 580.0, count: Style.allCases.count) : [580.0, 380, 110, 25]
-for (i, d) in lengths.enumerated() {
-  g.saveGState()
-  g.translateBy(x: d, y: gallery ? Double(height - 110) - Double(i) * 192 : 688 - Double(i) * 195)
-  drawArm(
-    g, reach: d, time: Double(i) * 2 + 0.4, speed: 0,
-    style: gallery ? Style.allCases[i] : single)
+g.fill(CGRect(x: 0, y: 0, width: width, height: height))
+let single: Style = CommandLine.arguments.contains("--tentacle") ? .tentacle : .snake
+if octopus {
+  let time = Double(CommandLine.arguments.last!) ?? 8
+  Octopus(scene, time: time).draw(g)
   g.setFillColor(CGColor(gray: 0, alpha: 1))
-  g.fillEllipse(in: CGRect(x: -2, y: -2, width: 4, height: 4))
-  g.restoreGState()
+  g.fillEllipse(in: CGRect(x: scene.tip.x - 3, y: scene.tip.y - 3, width: 6, height: 6))
+} else {
+  let lengths =
+    gallery ? Array(repeating: 580.0, count: Style.allCases.count) : [580.0, 380, 110, 25]
+  for (i, d) in lengths.enumerated() {
+    g.saveGState()
+    g.translateBy(x: d, y: gallery ? Double(height - 110) - Double(i) * 192 : 688 - Double(i) * 195)
+    if gallery && Style.allCases[i] == .octopus {
+      g.translateBy(x: -d, y: -86)
+      g.clip(to: CGRect(x: 0, y: 0, width: 680, height: 180))
+      g.scaleBy(x: 0.54, y: 0.54)
+      Octopus(scene, time: 8).draw(g)
+      g.translateBy(x: scene.tip.x, y: scene.tip.y)
+    } else {
+      drawArm(
+        g, reach: d, time: Double(i) * 2 + 0.4, speed: 0,
+        style: gallery ? Style.allCases[i] : single)
+    }
+    g.setFillColor(CGColor(gray: 0, alpha: 1))
+    g.fillEllipse(in: CGRect(x: -2, y: -2, width: 4, height: 4))
+    g.restoreGState()
+  }
 }
 try NSBitmapImageRep(cgImage: g.makeImage()!).representation(using: .png, properties: [:])!.write(
   to: URL(fileURLWithPath: CommandLine.arguments[1]))

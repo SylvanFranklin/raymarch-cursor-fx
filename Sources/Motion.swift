@@ -84,12 +84,6 @@ struct Motion {
   }
   init(size: CGSize) { self.size = size }
   var anchor: Point { Perimeter(size: size).point(position) }
-  // The head faces into the screen even while the arms reach sideways.
-  var inward: Point {
-    let a = anchor
-    let edge = Point(x: min(size.width, max(0, a.x)), y: min(size.height, max(0, a.y)))
-    return (edge - a) * (1 / Perimeter(size: size).radius)
-  }
   var center: Point { anchor + (tip - anchor) * smooth(extensionAmount) }
   var area: CGRect {
     if extensionAmount == 0 { return .zero }

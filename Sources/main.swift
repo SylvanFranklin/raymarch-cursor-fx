@@ -3,6 +3,7 @@ import AppKit
 final class Canvas: NSView {
   var style = Style.tentacle
   var motion = Motion(size: .zero)
+  private var octopus: Octopus?
   var lastTime = 0.0
   @objc func tick(_ link: CADisplayLink) {
     guard let window else { return }
@@ -13,6 +14,12 @@ final class Canvas: NSView {
     let old = motion.area
     motion.update(
       target: window.frame.contains(mouse) ? mouse - window.frame.origin : nil, now: now, dt: dt)
+    if style == .octopus {
+      octopus?.regions.forEach { setNeedsDisplay($0) }
+      octopus = motion.extensionAmount > 0 ? Octopus(motion, time: now) : nil
+      octopus?.regions.forEach { setNeedsDisplay($0) }
+      return
+    }
     if !old.isEmpty { setNeedsDisplay(old) }
     if !motion.area.isEmpty { setNeedsDisplay(motion.area) }
   }
@@ -20,19 +27,15 @@ final class Canvas: NSView {
     guard let g = NSGraphicsContext.current?.cgContext else { return }
     g.clear(rect)
     guard motion.extensionAmount > 0 else { return }
+    if let octopus { return octopus.draw(g) }
     let p = motion.center
     let axis = motion.tip - motion.anchor
     g.saveGState()
     g.translateBy(x: p.x, y: p.y)
     g.rotate(by: atan2(axis.y, axis.x))
-    let normal = motion.inward
-    let direction = axis * (1 / axis.length)
-    let inward = Point(
-      x: normal.x * direction.x + normal.y * direction.y,
-      y: normal.x * direction.normal.x + normal.y * direction.normal.y)
     drawArm(
       g, reach: (p - motion.anchor).length - 96, time: lastTime, speed: motion.speed,
-      bend: motion.bend, style: style, inward: inward, emergence: smooth(motion.extensionAmount))
+      bend: motion.bend, style: style)
     g.restoreGState()
   }
 }
