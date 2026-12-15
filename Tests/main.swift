@@ -132,9 +132,9 @@ let octopus = CommandLine.arguments.contains("--octopus")
 var scene = Motion(size: CGSize(width: 1260, height: 640))
 for _ in 0..<120 { scene.step(target: Point(x: 630, y: 292), dt: 1 / 60) }
 // Both followers strike the recorded click even if the pointer has moved.
-let click = Octopus.Smack(point: scene.tip + Point(x: 84, y: 39), start: 8)
+let click = Smack(point: scene.tip + Point(x: 84, y: 39), start: 8)
 for i in 0...1 {
-  let time = click.start + Octopus.Smack.contact + Double(i) * 0.055
+  let time = click.start + Smack.contact + Double(i) * 0.055
   let hit = Octopus(scene, time: time, smack: click)
   let normal = Octopus(scene, time: time)
   precondition(hit.followers == 2)
@@ -143,7 +143,28 @@ for i in 0...1 {
   precondition((windup.arms[i].last! - scene.tip).length > 88)
   precondition(hit.arms.dropFirst(2) == normal.arms.dropFirst(2))
 }
-let settled = click.start + Octopus.Smack.duration
+// In arm coordinates the click is the origin. Include the length of the snout.
+for snake in [false, true] {
+  for reach in [16.0, 55, 110, 160, 380, 900] {
+    for frame in 0...68 {
+      let time = click.start + Double(frame) / 100
+      let phase = click.phase(at: time)
+      let sections = armSections(
+        reach: reach, time: time, speed: 0.5, bend: 32,
+        snake: snake, phase: phase)
+      precondition(sections.allSatisfy { $0.tangent.length.isFinite })
+      if frame == 0 {
+        precondition(sections.allSatisfy { $0.center.length > 45 })
+      }
+      if frame == 18 {
+        let tip = sections.last!
+        let contact = tip.center + tip.tangent * (snake ? 24 : 0)
+        precondition(contact.length < 0.001)
+      }
+    }
+  }
+}
+let settled = click.start + Smack.duration
 precondition(Octopus(scene, time: settled, smack: click).arms == Octopus(scene, time: settled).arms)
 var resting = scene
 resting.update(target: scene.tip, now: 0, dt: 1 / 60)
@@ -240,7 +261,7 @@ let g = CGContext(
   space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
 g.setFillColor(CGColor(gray: 0.9, alpha: 1))
 g.fill(CGRect(x: 0, y: 0, width: width, height: height))
-let single: Style = CommandLine.arguments.contains("--tentacle") ? .tentacle : .snake
+let single: Style = CommandLine.arguments.contains("--tentacle") ? .tentacle : .coral
 if octopus || flock {
   let time = Double(CommandLine.arguments.last!) ?? 8
   if flock {

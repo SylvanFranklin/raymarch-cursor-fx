@@ -5,7 +5,7 @@ final class Canvas: NSView {
   var motion = Motion(size: .zero)
   private var octopus: Octopus?
   var pendingClick: Point?
-  private var smack: Octopus.Smack?
+  private var smack: Smack?
   private var flock = Flock()
   var lastTime = 0.0
   @objc func tick(_ link: CADisplayLink) {
@@ -15,7 +15,7 @@ final class Canvas: NSView {
     lastTime = now
     let mouse = NSEvent.mouseLocation
     let target = window.frame.contains(mouse) ? mouse - window.frame.origin : nil
-    let old = motion.area
+    let old = armArea
     let previousAmount = motion.extensionAmount
     motion.update(target: target, now: now, dt: dt, clicked: pendingClick != nil)
     if style == .flock {
@@ -25,25 +25,29 @@ final class Canvas: NSView {
       flock.regions.forEach { setNeedsDisplay($0) }
       return
     }
+    if let pendingClick {
+      smack = Smack(point: pendingClick, start: now)
+      self.pendingClick = nil
+    }
+    if let smack, now - smack.start >= Smack.duration || target == nil {
+      self.smack = nil
+    }
+    if let smack {
+      // Let the rest of the body catch up after a click wakes a hidden arm.
+      motion.extensionAmount = max(motion.extensionAmount, clamp((now - smack.start) / 0.36))
+    }
     if style == .octopus {
       octopus?.regions.forEach { setNeedsDisplay($0) }
-      if let pendingClick {
-        smack = Octopus.Smack(point: pendingClick, start: now)
-        self.pendingClick = nil
-      }
-      if let smack, now - smack.start >= Octopus.Smack.duration || target == nil {
-        self.smack = nil
-      }
-      if let smack {
-        // Let the rest of the body catch up after a click wakes a hidden arm.
-        motion.extensionAmount = max(motion.extensionAmount, clamp((now - smack.start) / 0.36))
-      }
       octopus = motion.extensionAmount > 0 ? Octopus(motion, time: now, smack: smack) : nil
       octopus?.regions.forEach { setNeedsDisplay($0) }
       return
     }
     if !old.isEmpty { setNeedsDisplay(old) }
-    if !motion.area.isEmpty { setNeedsDisplay(motion.area) }
+    if !armArea.isEmpty { setNeedsDisplay(armArea) }
+  }
+  private var armArea: CGRect {
+    guard style == .tentacle || style == .coral else { return .zero }
+    return motion.area(including: smack?.point)
   }
   override func draw(_ rect: NSRect) {
     guard let g = NSGraphicsContext.current?.cgContext else { return }
@@ -51,15 +55,20 @@ final class Canvas: NSView {
     if style == .flock { return flock.draw(g) }
     guard motion.extensionAmount > 0 else { return }
     if let octopus { return octopus.draw(g) }
-    let p = motion.center
-    let axis = motion.tip - motion.anchor
+    let phase = smack?.phase(at: lastTime) ?? .init()
+    let click = smack?.point ?? motion.center
+    let p = motion.center + (click - motion.center) * phase.strike
+    let axis = p - motion.anchor
     g.saveGState()
     g.translateBy(x: p.x, y: p.y)
     g.rotate(by: atan2(axis.y, axis.x))
     drawArm(
       g, reach: (p - motion.anchor).length - 96, time: lastTime, speed: motion.speed,
-      bend: motion.bend, style: style)
+      bend: motion.bend, style: style, phase: phase)
     g.restoreGState()
+    if let smack {
+      Smack.drawImpact(g, at: click, progress: smack.impact(at: lastTime), ink: color(0x68221d))
+    }
   }
 }
 
@@ -68,7 +77,7 @@ final class App: NSObject, NSApplicationDelegate {
   private var clickMonitor: Any?
   var item: NSStatusItem!
   var visible = !UserDefaults.standard.bool(forKey: "CursorEffectsDisabled")
-  var style = Style(rawValue: UserDefaults.standard.string(forKey: "CursorStyle") ?? "") ?? .snake
+  var style = Style(rawValue: UserDefaults.standard.string(forKey: "CursorStyle") ?? "") ?? .coral
   let idleKey = "HideWhenIdle"
   var hideWhenIdle: Bool { UserDefaults.standard.bool(forKey: idleKey) }
   func applicationDidFinishLaunching(_ notification: Notification) {
@@ -177,7 +186,7 @@ final class App: NSObject, NSApplicationDelegate {
       self.clickMonitor = nil
     }
     guard visible else { return }
-    if style == .octopus {
+    if style != .flock {
       clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown])
       {
         [weak self] event in

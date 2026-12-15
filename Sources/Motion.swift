@@ -89,10 +89,13 @@ struct Motion {
   init(size: CGSize) { self.size = size }
   var anchor: Point { Perimeter(size: size).point(position) }
   var center: Point { anchor + (tip - anchor) * smooth(extensionAmount) }
-  var area: CGRect {
+  var area: CGRect { area(including: nil) }
+  func area(including click: Point?) -> CGRect {
     if extensionAmount == 0 { return .zero }
-    return CGRect(origin: anchor, size: .zero).union(CGRect(origin: center, size: .zero))
-      .insetBy(dx: -160 - abs(bend), dy: -160 - abs(bend))
+    let margin = 220 + abs(bend)
+    var rect = CGRect(origin: anchor, size: .zero).union(CGRect(origin: center, size: .zero))
+    if let click { rect = rect.union(CGRect(origin: click, size: .zero)) }
+    return rect.insetBy(dx: -margin, dy: -margin)
   }
   static let idleSeconds = 10
   var hideWhenIdle = true

@@ -19,20 +19,43 @@ enum Style: String, CaseIterable {
   case octopus = "Octopus"
   case flock = "Flock"
   case coral = "Coral Snake"
-  case python = "Green Tree Python"
-  case milk = "Milk Snake"
-  case snake = "California Kingsnake"
-  case copper = "Copperhead"
+}
 
-  fileprivate var palette: [CGColor] {
-    switch self {
-    case .tentacle, .octopus, .flock: return reds
-    case .snake: return browns
-    case .coral: return coralColors
-    case .python: return pythonColors
-    case .milk: return milkColors
-    case .copper: return copperColors
+struct Smack {
+  let point: Point
+  let start: Double
+  static let contact = 0.18
+  static let duration = 0.68
+
+  struct Phase {
+    var strike = 0.0
+    var windup = 0.0
+    var recoil = 0.0
+  }
+
+  func phase(at time: Double, delay: Double = 0, strength: Double = 1) -> Phase {
+    let age = time - start - delay
+    let down = smooth((age - 0.08) / (Self.contact - 0.08))
+    let release = age - Self.contact - 0.04
+    return Phase(
+      strike: strength * down * (1 - smooth(release / 0.26)),
+      windup: strength * smooth(age / 0.08) * (1 - down),
+      recoil: strength * smooth(release / 0.23) * (1 - smooth((release - 0.23) / 0.16)))
+  }
+
+  func impact(at time: Double) -> Double { (time - start - Self.contact) / 0.16 }
+
+  static func drawImpact(_ g: CGContext, at point: Point, progress: Double, ink: CGColor) {
+    guard (0..<1).contains(progress) else { return }
+    g.setStrokeColor(ink)
+    g.setLineCap(.round)
+    g.setLineWidth(2.4 * (1 - progress))
+    for angle in [0.42, 1.32, 2.4, 3.64, 5.5] {
+      let ray = Point(x: cos(angle), y: sin(angle))
+      g.move(to: point + ray * (9 + 22 * progress))
+      g.addLine(to: point + ray * (20 + 11 * progress))
     }
+    g.strokePath()
   }
 }
 
@@ -41,26 +64,9 @@ private let reds = [
   0xd38a72, 0x944539, 0xe8ccba, 0xfff8eb, 0xbf705f,
 ].map(color)
 
-private let browns = [
-  0x180f0d, 0x241713, 0x34211a, 0x472d21, 0x563829,
-  0xb6a18c, 0xe0d5bf, 0xfff9ef, 0x0d0908, 0x662238,
-].map(color)
-
 private let coralColors = [
   0x180d11, 0x691321, 0xa41c20, 0xd42e22, 0xf64b30, 0xbd8126, 0xf6ce65, 0xffeaad, 0x100e16,
   0x812c4a,
-].map(color)
-private let milkColors = [
-  0x210f14, 0x761e1b, 0x992c21, 0xc63d27, 0xe56540, 0xa68b72, 0xe7d1ad, 0xfff2cf, 0x170f14,
-  0x7b2741,
-].map(color)
-private let pythonColors = [
-  0x152e1c, 0x214423, 0x3d6b29, 0x588d30, 0x82ad39, 0xe1bc44, 0xe1edab, 0xfffce0, 0x102619,
-  0x51213c,
-].map(color)
-private let copperColors = [
-  0x321710, 0x77462d, 0xb77a52, 0xd49a70, 0xe6af81, 0x512113, 0x7b3924, 0x9c4d2c, 0x201211,
-  0x542035,
 ].map(color)
 
 func color(_ hex: Int) -> CGColor {
@@ -94,14 +100,21 @@ struct Neck {
   }
 }
 
-// The origin is the pointer. Local +x runs from the chosen edge toward it.
-func drawArm(
-  _ g: CGContext, reach: Double, time: Double, speed: Double, bend: Double = 0,
-  style: Style = .tentacle
-) {
-  let snake = style != .tentacle
-  let palette = style.palette
-  let length = max(1, reach + 96)
+// Local +x runs from the screen edge toward the pointer or recorded click.
+func armSections(
+  reach: Double, time: Double, speed: Double, bend: Double,
+  snake: Bool, phase: Smack.Phase
+) -> [Section] {
+  let span = max(1, reach + 96)
+  let strike = phase.strike
+  // Slide the resting curl sideways when there isn't room behind the pointer.
+  let near = 1 - smooth((span - 142) / 155)
+  let pull = 128 + 36 * phase.windup + 18 * phase.recoil
+  let rest = -pull * (1 - near) + near * 28
+  let snout = snake ? 24.0 : 0.0
+  let endX = rest * (1 - strike) - (54 + snout) * strike
+  let endY = (115 * smooth(near * 1.6) + 24 * phase.windup * (1 - near)) * (1 - strike)
+  let length = max(1, span + endX)
   let loop = (snake ? 48.0 : 37.0) + 2 * sin(time * 1.7) + 8 * speed
   let snakeSweep = 1.85 + 1.8 * smooth((length - 112) / 95)
   let sweep = (snake ? snakeSweep : 4.9) + 0.28 * sin(time * 1.3) - 1.45 * speed
@@ -119,15 +132,18 @@ func drawArm(
     let bow = 6.75 * t * (1 - t) * (1 - t) * bend
     let d = (1 - t) * length
     let blend = smooth(d / neck.span)
-    let y = -loop * smooth(t) + bow + wave * pow(sin(.pi * t), 2) * blend + neck.offset(d)
-    points.append(Point(x: (t - 1) * length, y: y))
+    let curve = bow + wave * pow(sin(.pi * t), 2) * blend + neck.offset(d)
+    let y = (endY - loop * (1 - strike)) * smooth(t) + curve * (1 - 0.8 * strike)
+    points.append(Point(x: t * length - span, y: y))
     radii.append(snake ? 12 + 4 * smooth(1 - t) : 11 + min(36, length * 0.085) * pow(1 - t, 1.18))
   }
   for i in 1...76 {
     let t = Double(i) / 76
-    let angle = sweep * t
+    let angle = sweep * t * (1 - strike)
     let r = loop - (loop - (snake ? 40 : 20)) * smooth(t)
-    points.append(Point(x: r * sin(angle), y: -r * cos(angle)))
+    let x = endX + r * sin(angle) + 54 * t * strike
+    let y = endY + r * (strike - cos(angle))
+    points.append(Point(x: x, y: y))
     radii.append(snake ? 12 - 3 * smooth(t) : 11 - 8.5 * t)
   }
   var sections = [Section]()
@@ -143,6 +159,17 @@ func drawArm(
     sections.append(
       Section(center: points[i], tangent: delta * (1 / delta.length), radius: radii[i], roll: roll))
   }
+  return sections
+}
+
+func drawArm(
+  _ g: CGContext, reach: Double, time: Double, speed: Double, bend: Double = 0,
+  style: Style = .tentacle, phase: Smack.Phase = .init()
+) {
+  let snake = style == .coral
+  let palette = snake ? coralColors : reds
+  let sections = armSections(
+    reach: reach, time: time, speed: speed, bend: bend, snake: snake, phase: phase)
   func band(_ color: Int, _ lower: (Section) -> Point, _ upper: (Section) -> Point) {
     g.beginPath()
     g.move(to: lower(sections[0]))
@@ -172,7 +199,7 @@ func drawArm(
   band(3, { $0.edge(-0.89) }, { $0.edge(0.41) })
   band(4, { $0.edge(-0.72) }, { $0.edge(-0.16) })
   if snake {
-    drawSnake(g, sections: sections, time: time, style: style)
+    drawSnake(g, sections: sections, time: time, strike: phase.strike)
     return
   }
   band(6, { $0.surface(-0.94) }, { $0.surface(0.94) })
@@ -220,8 +247,8 @@ func drawArm(
   }
 }
 
-private func drawSnake(_ g: CGContext, sections: [Section], time: Double, style: Style) {
-  let palette = style.palette
+private func drawSnake(_ g: CGContext, sections: [Section], time: Double, strike: Double) {
+  let palette = coralColors
   // Work back from the head so the rings follow the spine through bends.
   var distance = 0.0
   var nextRing = 25.0
@@ -249,19 +276,17 @@ private func drawSnake(_ g: CGContext, sections: [Section], time: Double, style:
     }
     if nextRing <= distance + step {
       let s = sample(nextRing)
-      // Each band wraps around the local tangent. Vary its width across
-      // the back to form hourglasses, narrow crossbars or nested rings.
-      func mark(_ width: Double, _ colors: [Int], lo: Double = -1, hi: Double = 1) {
+      // Wrap each ring around the local tangent.
+      func mark(_ width: Double, _ colors: [Int]) {
         func border(_ v: Double, _ side: Double) -> Point {
           let along = 4 * v * v + 2.6 * v * sin(ring * 2.3) + 0.7 * sin(v * 9 + ring)
-          let taper = style == .copper ? 0.33 + 0.95 * abs(v) : 0.94 + 0.22 * v * v
+          let taper = 0.94 + 0.22 * v * v
           let w = width * (taper + 0.10 * sin(v * 7 + ring * 3))
           return s.edge(v) + s.tangent * (along + side * w)
         }
         for (j, index) in colors.enumerated() {
-          let low = max(lo, [-1.0, -0.96, -0.79][j])
-          let high = min(hi, [1.0, 0.76, 0.36][j])
-          guard high > low else { continue }
+          let low = [-1.0, -0.96, -0.79][j]
+          let high = [1.0, 0.76, 0.36][j]
           g.beginPath()
           g.move(to: border(low, -1))
           for i in 0...20 { g.addLine(to: border(low + (high - low) * Double(i) / 20, 1)) }
@@ -273,24 +298,10 @@ private func drawSnake(_ g: CGContext, sections: [Section], time: Double, style:
           g.fillPath()
         }
       }
-      switch style {
-      case .snake: mark(5.7 + 1.5 * sin(4.3 * ring), [5, 6, 7])
-      case .coral:
-        mark(14, [5, 6, 7])
-        mark(10, [8, 0])
-      case .milk:
-        mark(14, [8, 0])
-        mark(5.5, [5, 6, 7])
-      case .python:
-        let side = Int(ring) % 2 == 0
-        mark(1.8, [6, 7], lo: side ? -0.9 : -0.15, hi: side ? 0.12 : 0.8)
-      case .copper:
-        mark(16, [5, 6])
-        mark(11, [6, 7])
-      case .tentacle, .octopus, .flock: break
-      }
+      mark(14, [5, 6, 7])
+      mark(10, [8, 0])
       ring += 1
-      nextRing += (style == .python ? 23 : style == .milk ? 57 : 46) + 5 * sin(ring * 2.7)
+      nextRing += 46 + 5 * sin(ring * 2.7)
     }
     while nextScale <= distance + step {
       let s = sample(nextScale)
@@ -318,12 +329,12 @@ private func drawSnake(_ g: CGContext, sections: [Section], time: Double, style:
   g.saveGState()
   defer { g.restoreGState() }
   g.translateBy(x: head.center.x, y: head.center.y)
-  g.rotate(by: atan2(head.tangent.y, head.tangent.x) + 0.32 + 0.08 * sin(time * 2))
+  g.rotate(by: atan2(head.tangent.y, head.tangent.x) + (0.32 + 0.08 * sin(time * 2)) * (1 - strike))
   func ellipse(_ index: Int, _ x: Double, _ y: Double, _ a: Double, _ b: Double) {
     g.setFillColor(palette[index])
     g.fillEllipse(in: CGRect(x: x - a, y: y - b, width: a * 2, height: b * 2))
   }
-  let flick = pow(max(0, sin(time * 3.6)), 3)
+  let flick = pow(max(0, sin(time * 3.6)), 3) * (1 - strike)
   if flick > 0.01 {
     let x = 23 + 15 * flick
     let y = 3 * sin(time * 24) * flick
@@ -341,7 +352,7 @@ private func drawSnake(_ g: CGContext, sections: [Section], time: Double, style:
   // Narrow snout, jaw stripes and small lateral eyes.
   func headShape(_ inset: Double, _ index: Int) {
     g.beginPath()
-    let cheek = style == .copper ? 16.0 : 12.0
+    let cheek = 12.0
     g.move(to: Point(x: -14, y: 0))
     for side in [-1.0, 1.0] {
       func p(_ x: Double, _ y: Double) -> Point { Point(x: x, y: side * y * inset) }
@@ -356,11 +367,10 @@ private func drawSnake(_ g: CGContext, sections: [Section], time: Double, style:
     g.setFillColor(palette[index])
     g.fillPath()
   }
-  let dark = style == .coral || style == .milk
   headShape(1, 0)
-  headShape(0.95, style == .copper ? 3 : 6)
-  headShape(0.85, dark ? 8 : 2)
-  headShape(0.72, dark ? 0 : style == .copper ? 7 : 3)
+  headShape(0.95, 6)
+  headShape(0.85, 8)
+  headShape(0.72, 0)
   for side in [-1.0, 1.0] {
     let y = 7.6 * side
     ellipse(1, 9, y, 4.6, 2.9)
@@ -368,7 +378,7 @@ private func drawSnake(_ g: CGContext, sections: [Section], time: Double, style:
     ellipse(8, 10, y, 2.1, 1.9)
     ellipse(7, 10.7, y - 0.7, 0.55, 0.55)
     ellipse(0, 19, side * 3, 1, 0.7)
-    g.setStrokeColor(palette[dark ? 8 : 4])
+    g.setStrokeColor(palette[8])
     g.setLineWidth(1)
     g.beginPath()
     g.move(to: Point(x: -9, y: side * 4))

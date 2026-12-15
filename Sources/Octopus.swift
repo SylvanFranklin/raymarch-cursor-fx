@@ -20,12 +20,6 @@ struct OctopusEntry {
 private let curlSteps = 32
 
 struct Octopus {
-  struct Smack {
-    let point: Point
-    let start: Double
-    static let contact = 0.18
-    static let duration = 0.68
-  }
   private var impact: (point: Point, progress: Double)?
   private let head: OctopusEntry
   let peek: Double
@@ -43,7 +37,7 @@ struct Octopus {
     regions.append(CGRect(origin: head.edge, size: .zero).insetBy(dx: -180, dy: -180))
 
     if let smack {
-      let progress = (time - smack.start - Smack.contact) / 0.16
+      let progress = smack.impact(at: time)
       if (0...1).contains(progress) {
         impact = (smack.point, progress)
         regions.append(CGRect(origin: smack.point, size: .zero).insetBy(dx: -36, dy: -36))
@@ -68,13 +62,10 @@ struct Octopus {
       var aim = motion.tip
       if let smack, i < 2 {
         let strength = smooth((visible - 0.65) / 0.25)
-        let age = time - smack.start - k * 0.055
-        // Lift the curl, snap it open across the original click, then recoil.
-        let down = smooth((age - 0.08) / (Smack.contact - 0.08))
-        let release = age - Smack.contact - 0.04
-        strike = strength * down * (1 - smooth(release / 0.26))
-        windup = strength * smooth(age / 0.08) * (1 - down)
-        recoil = strength * smooth(release / 0.23) * (1 - smooth((release - 0.23) / 0.16))
+        let timing = smack.phase(at: time, delay: k * 0.055, strength: strength)
+        strike = timing.strike
+        windup = timing.windup
+        recoil = timing.recoil
         aim = motion.tip + (smack.point - motion.tip) * strike
         extensionFraction += (1 - extensionFraction) * strike
       }
@@ -158,14 +149,7 @@ struct Octopus {
     drawHead(g)
     g.restoreGState()
     if let impact {
-      g.setStrokeColor(ink)
-      g.setLineWidth(2.4 * (1 - impact.progress))
-      for angle in [0.42, 1.32, 2.4, 3.64, 5.5] {
-        let ray = Point(x: cos(angle), y: sin(angle))
-        g.move(to: impact.point + ray * (9 + 22 * impact.progress))
-        g.addLine(to: impact.point + ray * (20 + 11 * impact.progress))
-      }
-      g.strokePath()
+      Smack.drawImpact(g, at: impact.point, progress: impact.progress, ink: ink)
     }
     g.restoreGState()
   }
