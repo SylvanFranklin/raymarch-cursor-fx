@@ -101,8 +101,8 @@ struct Motion {
 
   // Measure actual pointer inactivity, independent of the simulated arm and
   // the capped animation time step. Keep the last sample while hidden.
-  mutating func update(target: Point?, now: Double, dt: Double) {
-    if target != lastPointer || !hideWhenIdle {
+  mutating func update(target: Point?, now: Double, dt: Double, clicked: Bool = false) {
+    if clicked || target != lastPointer || !hideWhenIdle {
       lastMovement = now
       lastPointer = target
     }

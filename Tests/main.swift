@@ -131,6 +131,25 @@ for size in [CGSize(width: 1260, height: 640), CGSize(width: 900, height: 1440)]
 let octopus = CommandLine.arguments.contains("--octopus")
 var scene = Motion(size: CGSize(width: 1260, height: 640))
 for _ in 0..<120 { scene.step(target: Point(x: 630, y: 292), dt: 1 / 60) }
+// Both followers strike the recorded click even if the pointer has moved.
+let click = Octopus.Smack(point: scene.tip + Point(x: 84, y: 39), start: 8)
+for i in 0...1 {
+  let time = click.start + Octopus.Smack.contact + Double(i) * 0.055
+  let hit = Octopus(scene, time: time, smack: click)
+  let normal = Octopus(scene, time: time)
+  precondition(hit.followers == 2)
+  precondition(hit.arms[i].contains { ($0 - click.point).length < 0.01 })
+  precondition(hit.arms.dropFirst(2) == normal.arms.dropFirst(2))
+}
+let settled = click.start + Octopus.Smack.duration
+precondition(Octopus(scene, time: settled, smack: click).arms == Octopus(scene, time: settled).arms)
+var resting = scene
+resting.update(target: scene.tip, now: 0, dt: 1 / 60)
+for _ in 0..<70 { resting.update(target: scene.tip, now: 11, dt: 1 / 60) }
+precondition(resting.extensionAmount == 0)
+resting.update(target: scene.tip, now: 12, dt: 1 / 60, clicked: true)
+precondition(resting.extensionAmount > 0)
+
 var counts = Set<Int>()
 var peeks = [Double]()
 for frame in 0..<360 {

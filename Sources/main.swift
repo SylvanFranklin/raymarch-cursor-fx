@@ -4,6 +4,8 @@ final class Canvas: NSView {
   var style = Style.tentacle
   var motion = Motion(size: .zero)
   private var octopus: Octopus?
+  var pendingClick: Point?
+  private var smack: Octopus.Smack?
   private var flock = Flock()
   var lastTime = 0.0
   @objc func tick(_ link: CADisplayLink) {
@@ -15,7 +17,7 @@ final class Canvas: NSView {
     let target = window.frame.contains(mouse) ? mouse - window.frame.origin : nil
     let old = motion.area
     let previousAmount = motion.extensionAmount
-    motion.update(target: target, now: now, dt: dt)
+    motion.update(target: target, now: now, dt: dt, clicked: pendingClick != nil)
     if style == .flock {
       flock.regions.forEach { setNeedsDisplay($0) }
       let retreating = motion.extensionAmount == 0 || motion.extensionAmount < previousAmount
@@ -25,7 +27,18 @@ final class Canvas: NSView {
     }
     if style == .octopus {
       octopus?.regions.forEach { setNeedsDisplay($0) }
-      octopus = motion.extensionAmount > 0 ? Octopus(motion, time: now) : nil
+      if let pendingClick {
+        smack = Octopus.Smack(point: pendingClick, start: now)
+        self.pendingClick = nil
+      }
+      if let smack, now - smack.start >= Octopus.Smack.duration || target == nil {
+        self.smack = nil
+      }
+      if let smack {
+        // Let the rest of the body catch up after a click wakes a hidden arm.
+        motion.extensionAmount = max(motion.extensionAmount, clamp((now - smack.start) / 0.36))
+      }
+      octopus = motion.extensionAmount > 0 ? Octopus(motion, time: now, smack: smack) : nil
       octopus?.regions.forEach { setNeedsDisplay($0) }
       return
     }
@@ -52,6 +65,7 @@ final class Canvas: NSView {
 
 final class App: NSObject, NSApplicationDelegate {
   var overlays = [(NSWindow, CADisplayLink)]()
+  private var clickMonitor: Any?
   var item: NSStatusItem!
   var visible = !UserDefaults.standard.bool(forKey: "CursorEffectsDisabled")
   var style = Style(rawValue: UserDefaults.standard.string(forKey: "CursorStyle") ?? "") ?? .snake
@@ -158,7 +172,23 @@ final class App: NSObject, NSApplicationDelegate {
       window.orderOut(nil)
     }
     overlays.removeAll()
+    if let clickMonitor {
+      NSEvent.removeMonitor(clickMonitor)
+      self.clickMonitor = nil
+    }
     guard visible else { return }
+    if style == .octopus {
+      clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown])
+      {
+        [weak self] event in
+        let point =
+          event.window?.convertPoint(toScreen: event.locationInWindow) ?? event.locationInWindow
+        guard let window = self?.overlays.first(where: { $0.0.frame.contains(point) })?.0,
+          let canvas = window.contentView as? Canvas
+        else { return }
+        canvas.pendingClick = point - window.frame.origin
+      }
+    }
     for screen in NSScreen.screens {
       let w = NSWindow(
         contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
