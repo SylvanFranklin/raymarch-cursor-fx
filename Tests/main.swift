@@ -165,25 +165,33 @@ for hz in [30.0, 60, 120] {
   let dt = 1 / hz
   var flock = Flock()
   var departures = 0
+  var curved = Set<Int>()
+  var rolls = 0
   let screen = CGRect(origin: .zero, size: scene.size)
-  for frame in 0...Int(20 * hz) {
+  for frame in 0...Int(24 * hz) {
     let t = Double(frame) * dt
     let previous = flock.birds
     flock.update(target: t < 18 ? scene.tip : nil, size: scene.size, time: t, dt: dt)
     for old in previous {
       if let bird = flock.birds.first(where: { $0.id == old.id }) {
-        precondition(abs(bird.bank) < .pi / 2)
-        precondition(abs(bird.bank - old.bank) <= 4.81 * dt)
-        precondition((bird.center - old.center).length < 1200 * dt)
+        if let course = bird.exitDirection {
+          let cross = course.x * bird.velocity.y - course.y * bird.velocity.x
+          if abs(cross) > bird.velocity.length * 0.5 { curved.insert(bird.id) }
+        }
+        if old.rollProgress < 1 && bird.rollProgress == 1 { rolls += 1 }
+        precondition(abs(bird.bank) <= 0.961)
+        precondition(abs(bird.bank - old.bank) <= 2.81 * dt)
+        precondition((bird.center - old.center).length < 625 * dt)
       } else {
         departures += 1
         // Even at the last sampled frame, any remaining overlap is at
         // most one step of flight.
-        precondition(!screen.insetBy(dx: 1200 * dt, dy: 1200 * dt).intersects(old.bounds))
+        precondition(!screen.insetBy(dx: 625 * dt, dy: 625 * dt).intersects(old.bounds))
       }
     }
   }
-  precondition(departures >= 7 && flock.birds.isEmpty)
+  precondition(rolls >= 7)
+  precondition(departures >= 7 && curved.count >= 5 && flock.birds.isEmpty)
   var chasing = flockPose(at: 5)
   var stationary = chasing
   let jump = scene.tip + Point(x: 400, y: 100)

@@ -8,7 +8,7 @@ Search **cursor:effects** in Raymarch, then filter or select Tentacle, Octopus, 
 
 Raymarch's personal build supports a native search submenu via the script setting `choices`. Both configurations use `choice_preference = "local.sylvan.Tentacle:SelectedEffect"` to follow the menu bar selection. The Lua command in `~/.config/raymarch/commands/tentacle.lua` and the Mini's shell script use the selected label with spaces replaced by hyphens. For example, `open -g -a "$HOME/tentacle/Tentacle.app" sylvan-tentacle://effects/Green-Tree-Python` sets the effect, starting the app if needed.
 
-Flock sends cream and blue birds circling the pointer. They bank through turns and take turns flying on and off screen. Each bird waits 0.16 to 0.33 seconds before chasing a pointer move.
+Flock sends cream and blue birds circling the pointer. They tuck their wings for a roll on descending turns and weave away from the flock as they leave the screen. Each bird waits 0.16 to 0.33 seconds before chasing a pointer move.
 
 Octopus bobs above the screen edge. Between one and eight arms emerge nearby. Up to two follow the pointer while the others explore independently.
 

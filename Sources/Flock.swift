@@ -6,9 +6,12 @@ struct Flock {
     var center: Point
     var velocity = Point.zero
     var bank = 0.0
+    var rollProgress = 1.0
+    var rollSign = 1.0
     var scale = 0.16
     var beat = 0.0
-    var leaving = false
+    var exitDirection: Point?
+    var exitTime = 0.0
     var bounds: CGRect {
       let r = 300 * scale + 2
       return CGRect(x: center.x - r, y: center.y - r, width: 2 * r, height: 2 * r)
@@ -50,36 +53,51 @@ struct Flock {
       let delay = 0.16 + 0.028 * k
       let focus = history.last { $0.time <= time - delay }?.point ?? history.first?.point ?? .zero
       let phase = 2 * Double.pi * k / 7
-      let angle = time * 1.14 + phase * 3 + 0.19 * sin(time * 1.47 + k)
+      let orbitRate = 0.96
+      let angle = time * orbitRate + phase * 3 + 0.19 * sin(time * 1.47 + k)
       let radial = Point(x: cos(angle), y: sin(angle))
       var bird = existing ?? Bird(id: i, center: arrival(focus, radial, size))
-      let cruising = 660 + 31 * k
+      let cruising = 490 + 22 * k
       let desired: Point
-      if active && !bird.leaving {
+      if active && bird.exitDirection == nil {
         // Steer toward a moving point on an ellipse. Limit pursuit speed even
         // for a jump across displays, and match the orbit's speed on arrival.
         let radius = 116 + 18 * sin(1.63 * time + k) + 17 * cos(k * 2.8)
         let orbit = Point(x: radial.x, y: radial.y * 0.83) * radius
-        let tangent = Point(x: -radial.y, y: radial.x * 0.83) * (radius * 1.14)
-        let pursuit = (focus + orbit - bird.center) * 4 + tangent
+        let tangent = Point(x: -radial.y, y: radial.x * 0.83) * (radius * orbitRate)
+        let pursuit = (focus + orbit - bird.center) * 3.4 + tangent
         desired = pursuit * min(1, cruising / max(1, pursuit.length))
       } else {
-        // Continue on the current tangent, independent of subsequent mouse
-        // movement. Retire only after the entire silhouette has crossed.
-        bird.leaving = true
-        let course = bird.velocity.length > 1 ? bird.velocity * (1 / bird.velocity.length) : radial
-        desired = course * max(cruising, hypot(size.width, size.height) * 0.77)
+        // Weave about the original departure tangent. Keeping the turn below
+        // a quarter circle guarantees forward progress even on wide displays.
+        let speed = bird.velocity.length
+        let course = bird.exitDirection ?? (speed > 1 ? bird.velocity * (1 / speed) : radial)
+        bird.exitDirection = course
+        bird.exitTime += dt
+        let side = i.isMultiple(of: 2) ? 1.0 : -1.0
+        let turn = side * 0.98 * sin(bird.exitTime * (1.95 + 0.09 * k))
+        let direction = course * cos(turn) + course.normal * sin(turn)
+        let exitSpeed = max(cruising * 0.86, hypot(size.width, size.height) * 0.20)
+        desired = direction * (speed + (exitSpeed - speed) * smooth(bird.exitTime / 1.15))
       }
-      bird.velocity = bird.velocity + (desired - bird.velocity) * (1 - exp(-dt * 7))
+      bird.velocity = bird.velocity + (desired - bird.velocity) * (1 - exp(-dt * 5.5))
       bird.center = bird.center + bird.velocity * dt
-      if bird.leaving && !screen.intersects(bird.bounds) { continue }
+      if bird.exitDirection != nil && !screen.intersects(bird.bounds) { continue }
 
-      // Bank through upright on reversals. A descending bird pitches toward
-      // the viewer instead of rolling its head underneath its tail.
+      // Start tucking just before a descending turn reverses direction.
+      // Rotate about the beak-to-tail axis, keeping the silhouette upright.
       let v = bird.velocity
       let turn = -atan2(v.x, 32 + max(0, v.y))
-      let change = (turn - bird.bank) * (1 - exp(-dt * 9))
-      bird.bank += min(dt * 4.8, max(-dt * 4.8, change))
+      if bird.rollProgress == 1 && v.y < -35 && abs(bird.bank) > 0.44
+        && turn * bird.bank < 0.22
+      {
+        bird.rollProgress = 0
+        bird.rollSign = bird.bank > 0 ? 1 : -1
+      }
+      bird.rollProgress = min(1, bird.rollProgress + dt / 1.05)
+      let tilt = max(-0.96, min(0.96, turn))
+      let change = (tilt - bird.bank) * (1 - exp(-dt * 6))
+      bird.bank += min(dt * 2.8, max(-dt * 2.8, change))
       bird.beat = time * (10.2 + 0.45 * k) + k * 2 + 0.8 * sin(time * 3 + k)
       bird.scale = 0.155 + 0.025 * cos(phase * 2) + 0.012 * sin(time + k)
       next.append(bird)
@@ -97,7 +115,9 @@ struct Flock {
       g.rotate(by: -0.26)
       g.scaleBy(x: 1, y: -1)
       g.translateBy(x: -226, y: -188)
-      drawBird(g, beat: bird.beat, bank: bird.bank)
+      drawBird(
+        g, beat: bird.beat, bank: bird.bank,
+        roll: bird.rollSign * 2 * .pi * smooth(bird.rollProgress))
       g.restoreGState()
     }
   }
@@ -109,7 +129,7 @@ private let turquoise = color(0x59b6d4)
 
 // The body and tail use the coordinates of the supplied drawing. The wing
 // joints move separately, with the outer feathers trailing the downstroke.
-private func drawBird(_ g: CGContext, beat: Double, bank: Double) {
+private func drawBird(_ g: CGContext, beat: Double, bank: Double, roll: Double) {
   g.setLineJoin(.round)
   g.setLineCap(.round)
   g.setStrokeColor(umber)
@@ -120,15 +140,30 @@ private func drawBird(_ g: CGContext, beat: Double, bank: Double) {
     g.setFillColor(paint)
     g.drawPath(using: .fillStroke)
   }
-  for side in [-1.0, 1.0] {
+  let tuckAmount = pow(sin(roll * 0.5), 2)
+  let depth = sin(roll)
+  let span = cos(roll)
+  func wing(_ side: Double) {
+    // Project the two wings about the tilted body axis. The lifted wrists
+    // travel across the breast as the near wing rolls toward the viewer.
+    g.saveGState()
+    defer { g.restoreGState() }
+    let slope = 42.0 / 158.0
+    let axis = 226 - 188 * slope
+    let lift = 37 * depth
+    g.concatenate(
+      CGAffineTransform(
+        a: span, b: 0, c: slope * (1 - span), d: 1, tx: axis * (1 - span) + lift, ty: 0))
+
     let left = side < 0
     let shoulder = left ? p(193, 164) : p(222, 153)
     let base = left ? p(236, 264) : p(285, 244)
-    let tuck = 0.38 * max(0, side * sin(bank))
+    let tuck = max(tuckAmount, 0.38 * max(0, side * sin(bank)))
     let fold = tuck + (1 - tuck) * (1 - cos(beat + side * 0.11)) * 0.5
     let fan = tuck + (1 - tuck) * (1 - cos(beat - 0.54 + side * 0.11)) * 0.5
-    let wrist = shoulder + p(side * (95 - 30 * fold), -52 + 58 * fold)
-    let tip = wrist + p(side * (87 - 51 * fan), -64 + 105 * fan)
+    let wrist =
+      shoulder + p(side * (95 - 30 * fold - 9 * tuckAmount), -52 + 58 * fold + 20 * tuckAmount)
+    let tip = wrist + p(side * (87 - 51 * fan - 25 * tuckAmount), -64 + 105 * fan + 30 * tuckAmount)
     let elbow = wrist + p(-side * 24, 39 - 10 * fold)
     // Cubic trailing edge shared by the silhouette and feather endpoints.
     let a = tip + p(side * (44 - 35 * fan), 127 - 66 * fan)
@@ -159,6 +194,10 @@ private func drawBird(_ g: CGContext, beat: Double, bank: Double) {
     fill(turquoise)
     g.setLineWidth(6)
   }
+  let nearSide = depth > 0 ? -1.0 : 1.0
+  wing(-nearSide)
+  let crossing = abs(depth) > 0.32
+  if !crossing { wing(nearSide) }
   // Tail and two trailing feet.
   g.move(to: p(264, 268))
   g.addCurve(to: p(275, 359), control1: p(278, 307), control2: p(279, 325))
@@ -189,7 +228,11 @@ private func drawBird(_ g: CGContext, beat: Double, bank: Double) {
   fill()
   g.move(to: p(206, 69))
   g.addLine(to: p(217, 69))
+  g.saveGState()
+  g.translateBy(x: -22 * tuckAmount, y: 0)
   g.move(to: p(217, 92))
   curve(223, 96, 206, 79, 229, 79)
   g.strokePath()
+  g.restoreGState()
+  if crossing { wing(nearSide) }
 }
