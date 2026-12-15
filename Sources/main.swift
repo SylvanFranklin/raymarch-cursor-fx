@@ -2,6 +2,7 @@ import AppKit
 
 final class Canvas: NSView {
   var style = Style.tentacle
+  var didRetreat: (() -> Void)?
   var motion = Motion(size: .zero)
   var lastTime = 0.0
   @objc func tick(_ link: CADisplayLink) {
@@ -11,8 +12,9 @@ final class Canvas: NSView {
     lastTime = now
     let mouse = NSEvent.mouseLocation
     let old = motion.area
-    motion.update(
+    let retreated = motion.update(
       target: window.frame.contains(mouse) ? mouse - window.frame.origin : nil, now: now, dt: dt)
+    if retreated { didRetreat?() }
     if !old.isEmpty { setNeedsDisplay(old) }
     if !motion.area.isEmpty { setNeedsDisplay(motion.area) }
   }
@@ -35,7 +37,7 @@ final class Canvas: NSView {
 final class App: NSObject, NSApplicationDelegate {
   var overlays = [(NSWindow, CADisplayLink)]()
   var item: NSStatusItem!
-  var visible = true
+  var visible = !UserDefaults.standard.bool(forKey: "CursorEffectsDisabled")
   var style = Style(rawValue: UserDefaults.standard.string(forKey: "CursorStyle") ?? "") ?? .snake
   let idleKey = "HideWhenIdle"
   var hideWhenIdle: Bool { UserDefaults.standard.bool(forKey: idleKey) }
@@ -64,27 +66,54 @@ final class App: NSObject, NSApplicationDelegate {
       entry.target = self
       entry.representedObject = choice.rawValue
     }
-    menu.insertItem(.separator(), at: 5)
+    let none = menu.insertItem(
+      withTitle: "None", action: #selector(selectStyle(_:)), keyEquivalent: "",
+      at: 3 + Style.allCases.count)
+    none.target = self
+    none.representedObject = "None"
+    menu.insertItem(.separator(), at: 4 + Style.allCases.count)
     item.menu = menu
     updateMenu()
     refresh()
   }
+  func application(_ application: NSApplication, open urls: [URL]) {
+    guard let url = urls.last, url.scheme == "sylvan-tentacle", url.host == "effects" else {
+      return
+    }
+    select(url.lastPathComponent.replacingOccurrences(of: "-", with: " "))
+  }
+  func rotateEffect() {
+    style = style.next()
+    for (window, _) in overlays { (window.contentView as? Canvas)?.style = style }
+    updateMenu()
+  }
   func updateMenu() {
-    item.button?.title = style == .snake ? "🐍" : "🐙"
+    item.button?.title = visible ? (style == .tentacle ? "🐙" : "🐍") : "⊘"
     item.menu?.items.first?.title = (visible ? "Hide " : "Show ") + style.rawValue
     for entry in item.menu?.items ?? [] {
       if let name = entry.representedObject as? String {
-        entry.state = name == style.rawValue ? .on : .off
+        entry.state = name == (visible ? style.rawValue : "None") ? .on : .off
       }
     }
   }
   @objc func selectStyle(_ sender: NSMenuItem) {
-    guard let choice = Style(rawValue: sender.title) else { return }
-    style = choice
-    UserDefaults.standard.set(style.rawValue, forKey: "CursorStyle")
-    visible = true
-    updateMenu()
-    refresh()
+    select(sender.title)
+  }
+  func select(_ name: String) {
+    if let choice = Style(rawValue: name) {
+      style = choice
+      UserDefaults.standard.set(style.rawValue, forKey: "CursorStyle")
+      visible = true
+    } else if name == "None" {
+      visible = false
+    } else {
+      return
+    }
+    UserDefaults.standard.set(!visible, forKey: "CursorEffectsDisabled")
+    if item != nil {
+      updateMenu()
+      refresh()
+    }
   }
   @objc func toggleIdle(_ sender: NSMenuItem) {
     let enabled = !hideWhenIdle
@@ -101,9 +130,7 @@ final class App: NSObject, NSApplicationDelegate {
     return false
   }
   @objc func toggle() {
-    visible.toggle()
-    updateMenu()
-    refresh()
+    select(visible ? "None" : style.rawValue)
   }
   func applicationDidChangeScreenParameters(_ notification: Notification) { refresh() }
   func refresh() {
@@ -124,6 +151,7 @@ final class App: NSObject, NSApplicationDelegate {
       w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
       let canvas = Canvas(frame: NSRect(origin: .zero, size: screen.frame.size))
       canvas.style = style
+      canvas.didRetreat = { [weak self] in self?.rotateEffect() }
       canvas.motion.size = screen.frame.size
       canvas.motion.hideWhenIdle = hideWhenIdle
       w.contentView = canvas

@@ -10,6 +10,10 @@ cat > "$app/Info.plist" <<'PLIST'
 <key>CFBundleIdentifier</key><string>local.sylvan.Tentacle</string>
 <key>CFBundleName</key><string>Tentacle</string>
 <key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleURLTypes</key><array><dict>
+<key>CFBundleURLName</key><string>local.sylvan.Tentacle.effects</string>
+<key>CFBundleURLSchemes</key><array><string>sylvan-tentacle</string></array>
+</dict></array>
 <key>LSUIElement</key><true/>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 </dict></plist>
