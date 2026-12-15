@@ -138,7 +138,9 @@ for i in 0...1 {
   let hit = Octopus(scene, time: time, smack: click)
   let normal = Octopus(scene, time: time)
   precondition(hit.followers == 2)
-  precondition(hit.arms[i].contains { ($0 - click.point).length < 0.01 })
+  precondition((hit.arms[i].last! - click.point).length < 0.01)
+  let windup = Octopus(scene, time: time - 0.10, smack: click)
+  precondition((windup.arms[i].last! - scene.tip).length > 88)
   precondition(hit.arms.dropFirst(2) == normal.arms.dropFirst(2))
 }
 let settled = click.start + Octopus.Smack.duration
@@ -156,6 +158,11 @@ for frame in 0..<360 {
   let pose = Octopus(scene, time: Double(frame) / 6)
   peeks.append(pose.peek)
   counts.insert(pose.arms.count)
+  // The whole resting curl stays clear, with the leading arm still nearby.
+  for arm in pose.arms.prefix(pose.followers) {
+    precondition(arm.allSatisfy { ($0 - scene.tip).length > 50 })
+  }
+  precondition((pose.arms[0].last! - scene.tip).length < 125)
   precondition((1...2).contains(pose.followers))
   precondition(pose.regions.count == pose.arms.count + 1)
   for region in pose.regions { precondition(!region.isInfinite && !region.isNull) }

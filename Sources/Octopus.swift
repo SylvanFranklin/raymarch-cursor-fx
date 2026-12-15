@@ -23,8 +23,8 @@ struct Octopus {
   struct Smack {
     let point: Point
     let start: Double
-    static let contact = 0.14
-    static let duration = 0.55
+    static let contact = 0.18
+    static let duration = 0.68
   }
   private var impact: (point: Point, progress: Double)?
   private let head: OctopusEntry
@@ -58,18 +58,23 @@ struct Octopus {
       // A slow shared tide brings the whole group in and out. Independent
       // cycles let individual arms withdraw and return between those peaks.
       let pulse = sin(phase * 0.44) + 0.48 * sin(phase * 0.73)
-      let visible = i == 0 ? 1 : smooth(0.55 + tide * 1.52 + pulse + (4 - k) * 0.11)
+      // Keep the second follower nearby through most of the cycle.
+      let presence = 0.55 + tide * 1.52 + pulse + (4 - k) * 0.11
+      let visible = i == 0 ? 1 : smooth(presence * (i == 1 ? 1.8 : 1))
       var extensionFraction = visible * amount
       var strike = 0.0
       var windup = 0.0
+      var recoil = 0.0
       var aim = motion.tip
       if let smack, i < 2 {
         let strength = smooth((visible - 0.65) / 0.25)
         let age = time - smack.start - k * 0.055
         // Lift the curl, snap it open across the original click, then recoil.
-        let down = smooth((age - 0.06) / (Smack.contact - 0.06))
-        strike = strength * down * (1 - smooth((age - Smack.contact - 0.03) / 0.24))
-        windup = strength * smooth(age / 0.06) * (1 - down)
+        let down = smooth((age - 0.08) / (Smack.contact - 0.08))
+        let release = age - Smack.contact - 0.04
+        strike = strength * down * (1 - smooth(release / 0.26))
+        windup = strength * smooth(age / 0.08) * (1 - down)
+        recoil = strength * smooth(release / 0.23) * (1 - smooth((release - 0.23) / 0.16))
         aim = motion.tip + (smack.point - motion.tip) * strike
         extensionFraction += (1 - extensionFraction) * strike
       }
@@ -82,9 +87,14 @@ struct Octopus {
       let sweep: Double
       if i < 2 {
         followers += 1
-        target = aim
-        let gap = 27 + k * 12 + 4 * sin(phase) + 12 * motion.speed
-        radius = (gap + 26 * windup) * (1 - strike)
+        // Hold the whole curl short of the pointer. At contact the final
+        // segment uncoils straight toward the click, landing tip first.
+        let reach = aim - root
+        let gap = 92 + 22 * k + 9 * sin(phase) + 15 * motion.speed
+        let rest = min(reach.length * 0.56, gap + 32 * windup + 17 * recoil)
+        let setback = rest * (1 - strike) + min(38, reach.length * 0.35) * strike
+        target = aim - reach * (setback / max(1, reach.length))
+        radius = (28 + 5 * k + 3 * sin(phase) + 9 * windup) * (1 - strike)
         sweep = 2.52 + 0.68 * cos(phase * 0.83) - motion.speed
       } else {
         // Incommensurate periods give each tip a wandering destination.
@@ -94,7 +104,7 @@ struct Octopus {
         p.x = min(path.size.width - 48, max(48, p.x))
         p.y = min(path.size.height - 48, max(48, p.y))
         // Pull wandering curls back toward their entry when the cursor passes.
-        let clearance = smooth(((p - motion.tip).length - 55) / 110)
+        let clearance = smooth(((p - motion.tip).length - 135) / 115)
         target = p + (entry.edge - p) * (0.72 * (1 - clearance))
         radius = 23 + 9 * sin(phase * 0.9)
         let space = smooth(((target - motion.tip).length - 60) / 65)
@@ -115,9 +125,10 @@ struct Octopus {
         let across = entry.inward.x * lateral.x + entry.inward.y * lateral.y
         let turn = lateral * (across * min(100, length * 0.45) * 4 * t * (1 - t) * (1 - t))
         let wobble = envelope * (wave * min(27, length * 0.091) + 10 * sin(phase * 0.53))
-        let whip = envelope * t * (54 * windup - 38 * strike)
+        let whip = envelope * t * (68 * windup - 26 * strike + 32 * recoil)
         let offset =
-          lateral * (radius * smooth(t) + wobble + whip) + direction.normal * (bow * envelope)
+          lateral * (radius * smooth(t) + wobble * (1 - 0.8 * strike) + whip) + direction.normal
+          * (bow * envelope)
         let point = root + (axis * t + turn + offset) * extensionFraction
         points.append(point)
       }
@@ -125,7 +136,7 @@ struct Octopus {
         let t = Double(j) / Double(curlSteps)
         let angle = sweep * t
         let curl = (lateral * cos(angle) + direction * sin(angle)) * (radius * (1 - 0.36 * t * t))
-        let flick = direction * (26 * t * strike) - lateral * (9 * t * t * strike)
+        let flick = (aim - target) * (t * strike)
         points.append(root + (axis + curl + flick) * extensionFraction)
       }
       arms.append(points)
