@@ -26,10 +26,9 @@ precondition(m.area.isEmpty)
 for hz in [60.0, 120.0] {
   var idle = Motion(size: m.size)
   let pointer = Point(x: 400, y: 300)
-  var rotations = 0
   func advance(_ from: Double, _ to: Double, _ point: Point) {
     for n in Int(from * hz)..<Int(to * hz) {
-      if idle.update(target: point, now: Double(n) / hz, dt: 1 / hz) { rotations += 1 }
+      idle.update(target: point, now: Double(n) / hz, dt: 1 / hz)
     }
   }
   precondition(idle.hideWhenIdle && idle.area.isEmpty)
@@ -42,9 +41,7 @@ for hz in [60.0, 120.0] {
   let moved = pointer + Point(x: 1, y: 0)
   advance(10.5, 20.5, moved)
   precondition(idle.extensionAmount == 1)
-  precondition(rotations == 0)
   advance(20.5, 24, moved)
-  precondition(rotations == 1)
   precondition(idle.area.isEmpty)
   advance(24, 24.5, pointer)
   precondition(idle.extensionAmount > 0 && idle.extensionAmount < 0.4)
@@ -52,7 +49,6 @@ for hz in [60.0, 120.0] {
   precondition(idle.area.isEmpty)
   idle.hideWhenIdle = false
   advance(36, 48, pointer)
-  precondition(rotations == 2)
   precondition(idle.extensionAmount == 1)
   // A stationary cursor beyond the corner used to make the arm snap
   // backwards as its base passed from the straight onto the arc.
@@ -110,9 +106,6 @@ for hz in [60.0, 120.0] {
       precondition(closest < 112.01)
     }
   }
-}
-for style in Style.allCases {
-  for _ in 0..<100 { precondition(style.next() != style) }
 }
 let gallery = CommandLine.arguments.contains("--gallery")
 let height = gallery ? 1120 : 660

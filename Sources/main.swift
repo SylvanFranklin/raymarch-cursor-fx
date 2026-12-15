@@ -2,7 +2,6 @@ import AppKit
 
 final class Canvas: NSView {
   var style = Style.tentacle
-  var didRetreat: (() -> Void)?
   var motion = Motion(size: .zero)
   var lastTime = 0.0
   @objc func tick(_ link: CADisplayLink) {
@@ -12,9 +11,8 @@ final class Canvas: NSView {
     lastTime = now
     let mouse = NSEvent.mouseLocation
     let old = motion.area
-    let retreated = motion.update(
+    motion.update(
       target: window.frame.contains(mouse) ? mouse - window.frame.origin : nil, now: now, dt: dt)
-    if retreated { didRetreat?() }
     if !old.isEmpty { setNeedsDisplay(old) }
     if !motion.area.isEmpty { setNeedsDisplay(motion.area) }
   }
@@ -82,17 +80,14 @@ final class App: NSObject, NSApplicationDelegate {
     }
     select(url.lastPathComponent.replacingOccurrences(of: "-", with: " "))
   }
-  func rotateEffect() {
-    style = style.next()
-    for (window, _) in overlays { (window.contentView as? Canvas)?.style = style }
-    updateMenu()
-  }
   func updateMenu() {
+    let selected = visible ? style.rawValue : "None"
+    UserDefaults.standard.set(selected, forKey: "SelectedEffect")
     item.button?.title = visible ? (style == .tentacle ? "🐙" : "🐍") : "⊘"
     item.menu?.items.first?.title = (visible ? "Hide " : "Show ") + style.rawValue
     for entry in item.menu?.items ?? [] {
       if let name = entry.representedObject as? String {
-        entry.state = name == (visible ? style.rawValue : "None") ? .on : .off
+        entry.state = name == selected ? .on : .off
       }
     }
   }
@@ -151,7 +146,6 @@ final class App: NSObject, NSApplicationDelegate {
       w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
       let canvas = Canvas(frame: NSRect(origin: .zero, size: screen.frame.size))
       canvas.style = style
-      canvas.didRetreat = { [weak self] in self?.rotateEffect() }
       canvas.motion.size = screen.frame.size
       canvas.motion.hideWhenIdle = hideWhenIdle
       w.contentView = canvas

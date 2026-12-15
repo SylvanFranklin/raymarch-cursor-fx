@@ -22,10 +22,6 @@ enum Style: String, CaseIterable {
   case snake = "California Kingsnake"
   case copper = "Copperhead"
 
-  func next() -> Style {
-    Self.allCases.filter { $0 != self }.randomElement()!
-  }
-
   fileprivate var palette: [CGColor] {
     switch self {
     case .tentacle: return reds

@@ -97,19 +97,16 @@ struct Motion {
 
   // Measure actual pointer inactivity, independent of the simulated arm and
   // the capped animation time step. Keep the last sample while hidden.
-  // Report a completed idle retreat once. Crossing displays never rotates the effect.
-  mutating func update(target: Point?, now: Double, dt: Double) -> Bool {
+  mutating func update(target: Point?, now: Double, dt: Double) {
     if target != lastPointer || !hideWhenIdle {
       lastMovement = now
       lastPointer = target
     }
     if target != nil && hideWhenIdle && now - lastMovement >= Double(Self.idleSeconds) {
-      let wasExtended = extensionAmount > 0
       extensionAmount = max(0, extensionAmount - dt / 0.95)
-      return wasExtended && extensionAmount == 0
+      return
     }
     step(target: target, dt: dt)
-    return false
   }
 
   mutating func step(target: Point?, dt: Double) {
