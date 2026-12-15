@@ -16,6 +16,7 @@ func smooth(_ x: Double) -> Double {
 
 enum Style: String, CaseIterable {
   case tentacle = "Tentacle"
+  case octopus = "Octopus"
   case coral = "Coral Snake"
   case python = "Green Tree Python"
   case milk = "Milk Snake"
@@ -24,7 +25,7 @@ enum Style: String, CaseIterable {
 
   fileprivate var palette: [CGColor] {
     switch self {
-    case .tentacle: return reds
+    case .tentacle, .octopus: return reds
     case .snake: return browns
     case .coral: return coralColors
     case .python: return pythonColors
@@ -95,8 +96,14 @@ struct Neck {
 // The origin is the pointer. Local +x runs from the chosen edge toward it.
 func drawArm(
   _ g: CGContext, reach: Double, time: Double, speed: Double, bend: Double = 0,
-  style: Style = .tentacle
+  style: Style = .tentacle, inward: Point = Point(x: 1, y: 0), emergence: Double = 1
 ) {
+  if style == .octopus {
+    let edge = Point(x: -reach - 96, y: 0) + inward * (112 * emergence)
+    drawOctopus(
+      g, edge: edge, inward: inward, time: time, speed: speed, bend: bend, emergence: emergence)
+    return
+  }
   let snake = style != .tentacle
   let palette = style.palette
   let length = max(1, reach + 96)
@@ -285,7 +292,7 @@ private func drawSnake(_ g: CGContext, sections: [Section], time: Double, style:
       case .copper:
         mark(16, [5, 6])
         mark(11, [6, 7])
-      case .tentacle: break
+      case .tentacle, .octopus: break
       }
       ring += 1
       nextRing += (style == .python ? 23 : style == .milk ? 57 : 46) + 5 * sin(ring * 2.7)
@@ -373,4 +380,99 @@ private func drawSnake(_ g: CGContext, sections: [Section], time: Double, style:
     g.addQuadCurve(to: Point(x: 16, y: side * 3), control: Point(x: 4, y: side * 8))
     g.strokePath()
   }
+}
+
+private let ink = color(0x192d49)
+private let sky = color(0xa7c7e2)
+private let shade = color(0x7395b9)
+private let foam = color(0xe6f5fa)
+
+private func drawOctopus(
+  _ g: CGContext, edge: Point, inward: Point, time: Double, speed: Double,
+  bend: Double, emergence: Double
+) {
+  g.setLineJoin(.round)
+  g.setLineCap(.round)
+  func oval(_ center: Point, _ rx: Double, _ ry: Double, _ fill: CGColor, border: Double = 0) {
+    g.setFillColor(fill)
+    g.addEllipse(in: CGRect(x: center.x - rx, y: center.y - ry, width: 2 * rx, height: 2 * ry))
+    if border > 0 {
+      g.setStrokeColor(ink)
+      g.setLineWidth(border)
+      g.drawPath(using: .fillStroke)
+    } else {
+      g.fillPath()
+    }
+  }
+
+  // Two pairs spread from behind the cheeks, each on its own wave cycle.
+  let reach = edge.length
+  let spread = smooth(reach / 160)
+  for (index, rate) in [1.24, 1.79, 2.17, 1.51].enumerated() {
+    let side = index.isMultiple(of: 2) ? -1.0 : 1.0
+    let outer = index < 2
+    let phase = time * rate + Double(index) * 1.9
+    let root = edge + inward.normal * (side * (outer ? 44 : 24)) - inward * 14
+    let gap = 22 + speed * 12
+    let close = 1 - smooth(reach / 145)
+    let end = Point(
+      x: max((outer ? 51 : 68) - reach, -(outer ? 18 : gap)) + 6 * sin(phase),
+      y: side * ((outer ? 49 : 16) + close * (outer ? 14 : 22) + 5 * cos(phase)))
+    let count = max(32, Int(reach / 3))
+    var points = [Point]()
+    for i in 0...count {
+      let t = Double(i) / Double(count)
+      let envelope = sin(.pi * t) * (1 - smooth((t - 0.75) * 4))
+      let wave = sin(min(23, 6 + reach / 54) * t - phase)
+      let fan = side * (outer ? 27.0 : 7.0)
+      let swing = envelope * (fan + wave * (outer ? 16 : 12)) * spread
+      let bow = 6.75 * t * (1 - t) * (1 - t) * bend
+      let lift = inward.normal * (side * envelope * close * (outer ? 17 : 6))
+      points.append(root * (1 - t) + end * t + lift + Point(x: 0, y: swing + bow))
+    }
+    // Hook the tips away from the pointer.
+    for i in 1...14 {
+      let a = Double(i) / 14 * (2.2 + 0.65 * sin(phase))
+      points.append(end + Point(x: 12 * sin(a), y: side * 12 * (1 - cos(a))))
+    }
+    var arm = [Section]()
+    for i in points.indices {
+      let delta = points[min(i + 1, points.count - 1)] - points[max(0, i - 1)]
+      let t = Double(i) / Double(points.count - 1)
+      arm.append(
+        Section(
+          center: points[i], tangent: delta * (1 / max(0.01, delta.length)),
+          radius: 1 + 9 * pow(1 - t, 0.85), roll: 0))
+    }
+    g.move(to: arm[0].edge(-1))
+    for s in arm { g.addLine(to: s.edge(-1)) }
+    for s in arm.reversed() { g.addLine(to: s.edge(1)) }
+    g.closePath()
+    g.setFillColor(outer ? shade : sky)
+    g.setStrokeColor(ink)
+    g.setLineWidth(2)
+    g.drawPath(using: .fillStroke)
+    var previous = root
+    for s in arm where s.radius > 3 && (s.center - previous).length > s.radius * 1.45 {
+      let r = s.radius * 0.34
+      oval(s.edge(-side * 0.35), r, r, foam, border: 0.8)
+      previous = s.center
+    }
+  }
+
+  g.saveGState()
+  g.translateBy(x: edge.x, y: edge.y)
+  g.rotate(by: atan2(inward.y, inward.x) - .pi / 2)
+  let peek = (0.86 + 0.14 * smooth((reach - 30) / 65)) * emergence
+  g.translateBy(x: 0, y: -54 + peek * (52 + 3 * sin(time * 1.65)))
+  oval(.zero, 37, 50, sky, border: 2.6)
+  oval(Point(x: -14, y: 35), 5, 3, foam)
+  oval(Point(x: -22, y: 29), 2, 2, foam)
+  let gaze = 3 * inward.y
+  for x in [-11.0, 11.0] {
+    oval(Point(x: x, y: 17), 5.5, 10, ink)
+    oval(Point(x: x + gaze * 0.65 - 1, y: 21), 1.8, 2.6, foam)
+    oval(Point(x: x * 2, y: 9), 4.5, 2, shade)
+  }
+  g.restoreGState()
 }

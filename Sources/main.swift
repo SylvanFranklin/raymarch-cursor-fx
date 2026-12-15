@@ -25,9 +25,14 @@ final class Canvas: NSView {
     g.saveGState()
     g.translateBy(x: p.x, y: p.y)
     g.rotate(by: atan2(axis.y, axis.x))
+    let normal = motion.inward
+    let direction = axis * (1 / axis.length)
+    let inward = Point(
+      x: normal.x * direction.x + normal.y * direction.y,
+      y: normal.x * direction.normal.x + normal.y * direction.normal.y)
     drawArm(
       g, reach: (p - motion.anchor).length - 96, time: lastTime, speed: motion.speed,
-      bend: motion.bend, style: style)
+      bend: motion.bend, style: style, inward: inward, emergence: smooth(motion.extensionAmount))
     g.restoreGState()
   }
 }
@@ -83,7 +88,7 @@ final class App: NSObject, NSApplicationDelegate {
   func updateMenu() {
     let selected = visible ? style.rawValue : "None"
     UserDefaults.standard.set(selected, forKey: "SelectedEffect")
-    item.button?.title = visible ? (style == .tentacle ? "🐙" : "🐍") : "⊘"
+    item.button?.title = visible ? (style == .tentacle || style == .octopus ? "🐙" : "🐍") : "⊘"
     item.menu?.items.first?.title = (visible ? "Hide " : "Show ") + style.rawValue
     for entry in item.menu?.items ?? [] {
       if let name = entry.representedObject as? String {

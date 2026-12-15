@@ -108,21 +108,23 @@ for hz in [60.0, 120.0] {
   }
 }
 let gallery = CommandLine.arguments.contains("--gallery")
-let height = gallery ? 1120 : 660
+let height = gallery ? Style.allCases.count * 192 + 28 : 790
 let g = CGContext(
   data: nil, width: 680, height: height, bitsPerComponent: 8, bytesPerRow: 0,
   space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
 g.setFillColor(CGColor(gray: 0.9, alpha: 1))
 g.fill(CGRect(x: 0, y: 0, width: 680, height: height))
+let single: Style =
+  CommandLine.arguments.contains("--octopus")
+  ? .octopus : (CommandLine.arguments.contains("--tentacle") ? .tentacle : .snake)
 let lengths =
   gallery ? Array(repeating: 580.0, count: Style.allCases.count) : [580.0, 380, 110, 25]
 for (i, d) in lengths.enumerated() {
   g.saveGState()
-  g.translateBy(x: d, y: gallery ? 1010 - Double(i) * 182 : 565 - Double(i) * 160)
+  g.translateBy(x: d, y: gallery ? Double(height - 110) - Double(i) * 192 : 688 - Double(i) * 195)
   drawArm(
     g, reach: d, time: Double(i) * 2 + 0.4, speed: 0,
-    style: gallery
-      ? Style.allCases[i] : (CommandLine.arguments.contains("--tentacle") ? .tentacle : .snake))
+    style: gallery ? Style.allCases[i] : single)
   g.setFillColor(CGColor(gray: 0, alpha: 1))
   g.fillEllipse(in: CGRect(x: -2, y: -2, width: 4, height: 4))
   g.restoreGState()
