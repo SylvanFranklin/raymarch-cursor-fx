@@ -64,7 +64,7 @@ struct Flock {
         // for a jump across displays, and match the orbit's speed on arrival.
         let radius = 116 + 18 * sin(1.63 * time + k) + 17 * cos(k * 2.8)
         let orbit = Point(x: radial.x, y: radial.y * 0.83) * radius
-        let tangent = Point(x: -radial.y, y: radial.x * 0.83) * (radius * orbitRate)
+        let tangent = Point(x: -radial.y, y: radial.x * 0.83) * radius * orbitRate
         let pursuit = (focus + orbit - bird.center) * 3.4 + tangent
         desired = pursuit * min(1, cruising / max(1, pursuit.length))
       } else {

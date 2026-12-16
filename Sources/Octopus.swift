@@ -113,7 +113,7 @@ struct Octopus {
         let envelope = pow(sin(.pi * t), 2)
         let wave = sin(t * min(26, 5 + length / 55) - phase)
         // Bend inward without compressing the waves along the arm.
-        let across = entry.inward.x * lateral.x + entry.inward.y * lateral.y
+        let across: Double = entry.inward.x * lateral.x + entry.inward.y * lateral.y
         let turn = lateral * (across * min(100, length * 0.45) * 4 * t * (1 - t) * (1 - t))
         let wobble = envelope * (wave * min(27, length * 0.091) + 10 * sin(phase * 0.53))
         let whip = envelope * t * (68 * windup - 26 * strike + 32 * recoil)
