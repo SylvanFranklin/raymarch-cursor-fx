@@ -6,13 +6,16 @@ Six click-through cursor effects for macOS 14 and later. Use the menu bar app on
 
 ## Install
 
+Homebrew builds the app from tagged source on your Mac. Install the Xcode command line tools first. The prebuilt ZIP is signed locally and has no Apple notarization ticket, so macOS may block that download.
+
 ```sh
 brew tap sylvanfranklin/raymarch
 brew trust sylvanfranklin/raymarch
-brew install --cask raymarch-cursor-fx
+brew install sylvanfranklin/raymarch/raymarch-cursor-fx
+raymarch-cursor-fx
 ```
 
-Open **Raymarch Cursor FX** to use the menu bar. The first launch starts with Coral Snake. Select **None** to remove the overlay, or quit from the menu bar. Each Mac remembers its selection and idle setting. Reopening the app toggles visibility. It never adds a login item.
+The last command opens **Raymarch Cursor FX** in the menu bar. The first launch starts with Coral Snake. Select **None** to remove the overlay, or quit from the menu bar. Each Mac remembers its selection and idle setting. Reopening the app toggles visibility. It never adds a login item.
 
 Upgrading from Tentacle? Quit the old app first. Cursor FX imports your last style, visibility and idle setting on first launch.
 
@@ -63,4 +66,4 @@ make test
 
 `make test` checks motion, click timing, edge transitions and effect URLs and renders the gallery. The renderer also accepts `--flock`, `--candy`, `--tentacle` and `--gallery`. Omit the flag for Coral Snake.
 
-`make artwork` regenerates the app icon and gallery from the Swift drawings. The swish and crack in `Resources/Whip.wav` are timed for contact 150 ms into the clip. `make package` builds a universal Apple silicon and Intel app, checks its signature and bundled assets, and writes a release ZIP under `.build/`. It prints the SHA-256 digest for the Homebrew cask.
+`make artwork` regenerates the app icon and gallery from the Swift drawings. The swish and crack in `Resources/Whip.wav` are timed for contact 150 ms into the clip. `make package` builds a universal Apple silicon and Intel app, checks its signature and bundled assets, and writes a release ZIP under `.build/`. It prints the ZIP’s SHA-256 digest. The [Homebrew formula](https://github.com/SylvanFranklin/homebrew-raymarch/blob/main/Formula/raymarch-cursor-fx.rb) uses the source archive’s digest.
