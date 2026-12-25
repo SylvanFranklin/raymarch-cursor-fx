@@ -81,6 +81,7 @@ func checkGlitchFrames() {
   precondition(hit.frame(at: start - 0.001) == nil && hit.frame(at: start) == 0)
   precondition(tap.duration < hit.duration && hit.frame(at: start + hit.duration) == nil)
   precondition(hit.local(to: CGRect(x: 200, y: 0, width: 100, height: 100)) == nil)
+  precondition(hit.local(to: CGRect(x: box.maxX, y: 0, width: 100, height: 100)) == nil)
 
   // Render the same crossing strike as one display and as two. All pixels, including
   // the transparent margin beyond the active pane, must be identical.
@@ -146,9 +147,15 @@ func checkGlitchFrames() {
   }
   let active = herdr.isActive
   let bounds = HerdrPane.onScreen(rect, primaryHeight: primary.frame.maxY)
-  let center = Point(x: bounds.midX, y: bounds.midY)
-  guard let screen = NSScreen.screens.first(where: { $0.frame.contains(center) }) else {
-    fatalError("The active pane is off screen")
+  // A pane's center may sit between displays or outside a partially visible window.
+  // After a Space change macOS can also report the entire window off screen.
+  let display = NSScreen.screens.first { $0.frame.intersects(bounds) }
+  let screen = display ?? primary
+  let region = display?.frame.intersection(bounds) ?? primary.frame
+  let center = Point(x: region.midX, y: region.midY)
+  if display == nil {
+    let burst = PaneGlitch(bounds: bounds, point: center, start: 0, power: 1)
+    precondition(NSScreen.screens.allSatisfy { burst.local(to: $0.frame) == nil })
   }
   let app = App()
   app.style = .whip
@@ -177,7 +184,7 @@ func checkGlitchFrames() {
     if trial == .hidden { app.visible = false }
     precondition(canvas.glitch == nil)
     RunLoop.main.run(until: Date(timeIntervalSinceNow: Smack.contact + 0.07))
-    if trial != .tap || !active {
+    if trial != .tap || !active || display == nil {
       precondition(canvas.glitch == nil)
     } else {
       let expected = bounds.offsetBy(dx: -window.frame.minX, dy: -window.frame.minY)
@@ -186,6 +193,7 @@ func checkGlitchFrames() {
       precondition(canvas.glitch == nil)
     }
   }
-  print(active ? "Herdr pane, contact, cleanup, cancellation, hiding and opt-out passed." :
-                 "Herdr is in the background. Pane lookup and suppression passed.")
+  if display == nil { print("Off-screen Herdr pane lookup, clipping and suppression passed.") }
+  else if !active { print("Background Herdr pane lookup and suppression passed.") }
+  else { print("Herdr pane, contact, cleanup, cancellation, hiding and opt-out passed.") }
 }
