@@ -2,11 +2,16 @@
 
 Click-through cursor effects for macOS 14 or later. Run `./build.sh` with the Xcode command line tools installed, then `open Tentacle.app`. Use the menu bar to select an effect, hide, show, or quit. Coral Snake is the initial style. Each Mac remembers your choice. Launching the app leaves login items unchanged.
 
-**Hide After 10 Seconds of Inactivity** is on by default for all effects. After ten seconds without pointer movement the overlay retreats. Arms and snakes slide offscreen over 0.95 seconds. Birds fly out at their own speeds. Moving the pointer brings back the selected effect. It stays selected until you change it. For arms and snakes, the entrance takes 1.65 seconds on launch and after a full retreat. Each Mac remembers its own setting. Manual Hide keeps the arm offscreen until you show it again.
+**Hide After 10 Seconds of Inactivity** is on by default for all effects. Each Mac remembers its own setting. When the pointer stops moving for ten seconds, the overlay retreats. Moving the pointer brings back the selected effect. Tentacle, Octopus, Coral Snake, Whip, and Candy Cane take 0.95 seconds to retreat and 1.65 seconds to enter on launch or after a full retreat. Birds fly at their own speeds. Manual Hide keeps the effect offscreen until you show it again.
 
 Search **cursor:effects** in Raymarch, then filter or select Tentacle, Octopus, Flock, Coral Snake, Whip, Candy Cane, or None. A checkmark marks the current selection, including None when the overlay is disabled. Reopening the app directly toggles visibility.
 
-Raymarch's personal build supports a native search submenu via the script setting `choices`. Both configurations use `choice_preference = "local.sylvan.Tentacle:SelectedEffect"` to follow the menu bar selection. The Lua command in `~/.config/raymarch/commands/tentacle.lua` and the Mini's shell script use the selected label with spaces replaced by hyphens. For example, `open -g -a "$HOME/tentacle/Tentacle.app" sylvan-tentacle://effects/Coral-Snake` sets the effect, starting the app if needed.
+On both Macs, Raymarch's personal build reads the `choices` list in `~/.config/raymarch/commands/tentacle.lua`. The setting `choice_preference = "local.sylvan.Tentacle:SelectedEffect"` keeps the checkmark in sync with the menu bar. To select an effect from the shell, replace spaces in its name with hyphens. Each command starts Tentacle if needed.
+
+```sh
+open -g -a "$HOME/tentacle/Tentacle.app" sylvan-tentacle://effects/Whip
+open -g -a "$HOME/tentacle/Tentacle.app" sylvan-tentacle://effects/Candy-Cane
+```
 
 Flock sends cream and blue birds circling the pointer. They tuck their wings for a roll on descending turns and weave away from the flock as they leave the screen. Each bird waits 0.16 to 0.33 seconds before chasing a pointer move.
 
