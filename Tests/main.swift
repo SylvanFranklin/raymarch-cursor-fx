@@ -254,6 +254,49 @@ for hz in [30.0, 60, 120] {
 }
 let candy = CommandLine.arguments.contains("--candy")
 let whip = CommandLine.arguments.contains("--whip")
+// The cane can follow a pointer across the top corners without its base
+// rounding either corner, even on re-entry or when waking from idle.
+for size in [CGSize(width: 1440, height: 900), CGSize(width: 800, height: 1200)] {
+  var caneMotion = Motion(size: size)
+  caneMotion.bottomOnly = true
+  let screen = CGRect(origin: .zero, size: size)
+  for pointer in [Point(x: 1, y: size.height - 1), Point(x: size.width - 1, y: size.height - 1),
+                  Point(x: size.width / 2, y: 0), .zero] {
+    for _ in 0..<180 {
+      caneMotion.step(target: pointer, dt: 1 / 60)
+      precondition(caneMotion.edge == .bottom)
+      precondition(caneMotion.anchor.y == -Perimeter(size: size).radius)
+      precondition((0...size.width).contains(caneMotion.anchor.x))
+    }
+    let idle = CandyCane(caneMotion, time: 0, smack: nil)
+    precondition(screen.contains(idle.tip))
+    let tap = Smack(point: pointer, start: 0)
+    let hit = CandyCane(caneMotion, time: Smack.contact, smack: tap)
+    precondition((hit.tip - pointer).length < 0.001)
+  }
+  for _ in 0..<16 { caneMotion.step(target: nil, dt: 1 / 60) }
+  precondition(caneMotion.extensionAmount == 0)
+  caneMotion.step(target: Point(x: 54, y: size.height - 1), dt: 1 / 60)
+  precondition(caneMotion.anchor.y < 0 && caneMotion.center.y < 0)
+}
+
+// Check both sides of the whip's arc, a rigid grip, and a straight lash at contact.
+let strike = Smack(point: Point(x: 580, y: 0), start: 0)
+func swing(at time: Double) -> Whip {
+  Whip(root: Point(x: -112, y: 0), target: strike.point, time: time, smack: strike)
+}
+let raised = swing(at: 0.105)
+precondition(raised.sections.last!.center.y > 180)
+precondition(swing(at: 0.33).sections.last!.center.y < -110)
+precondition(raised.sections.filter { $0.roll < -5 }.allSatisfy {
+  ($0.tangent - raised.sections[0].tangent).length < 0.001
+})
+precondition(swing(at: Smack.contact).sections.allSatisfy { abs($0.center.y) < 0.001 })
+for x in [60.0, 140, 240] {
+  let tap = Smack(point: Point(x: x, y: 0), start: 0)
+  let short = Whip(root: Point(x: -112, y: 0), target: tap.point, time: 0.105, smack: tap)
+  precondition(short.sections.last!.center.x > 0)
+}
 for frame in 0...68 {
   let cane = CandyCane(root: scene.anchor, target: scene.center, time: click.start + Double(frame)/100, smack: click)
   precondition(cane.bounds.contains(cane.tip) && cane.angle.isFinite)
@@ -265,15 +308,26 @@ for frame in 0...68 {
 }
 let flock = CommandLine.arguments.contains("--flock")
 let gallery = CommandLine.arguments.contains("--gallery")
-let width = flock ? 740 : octopus ? 1260 : 680
-let height = flock ? 520 : octopus ? 640 : gallery ? Style.allCases.count * 192 + 28 : 790
+let width = flock ? 740 : octopus ? 1260 : candy ? 800 : 680
+let height = flock ? 520 : octopus ? 640 : candy ? 560
+  : gallery ? Style.allCases.count * 192 + 28 : whip ? 930 : 790
 let g = CGContext(
   data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
   space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
 g.setFillColor(CGColor(gray: 0.9, alpha: 1))
 g.fill(CGRect(x: 0, y: 0, width: width, height: height))
 let single: Style = CommandLine.arguments.contains("--tentacle") ? .tentacle : .coral
-if octopus || flock {
+if candy {
+  for (i, time) in [0.0, 0.08, 0.205, 0.42].enumerated() {
+    var motion = Motion(size: CGSize(width: width, height: height))
+    motion.bottomOnly = true
+    let p = Point(x: 130 + i * 200, y: height - 92)
+    for _ in 0..<120 { motion.step(target: p, dt: 1 / 60) }
+    CandyCane(motion, time: time, smack: Smack(point: p, start: 0)).draw(g)
+    g.setFillColor(CGColor(gray: 0, alpha: 1))
+    g.fillEllipse(in: CGRect(x: p.x - 2, y: p.y - 2, width: 4, height: 4))
+  }
+} else if octopus || flock {
   let time = Double(CommandLine.arguments.last!) ?? 8
   if flock {
     g.translateBy(x: 370 - scene.tip.x, y: 260 - scene.tip.y)
@@ -285,18 +339,19 @@ if octopus || flock {
   g.fillEllipse(in: CGRect(x: scene.tip.x - 3, y: scene.tip.y - 3, width: 6, height: 6))
 } else {
   let lengths =
-    gallery || whip || candy ? Array(repeating: 580.0, count: gallery ? Style.allCases.count : 4) : [580.0, 380, 110, 25]
+    gallery || whip ? Array(repeating: 580.0, count: gallery ? Style.allCases.count : 4) : [580.0, 380, 110, 25]
   for (i, d) in lengths.enumerated() {
     g.saveGState()
-    g.translateBy(x: d, y: gallery ? Double(height - 110) - Double(i) * 192 : 688 - Double(i) * 195)
-    if candy || (gallery && Style.allCases[i] == .candyCane) {
-      CandyCane(root: Point(x: -d-112, y: 0), target: .zero,
-                time: gallery ? 0 : [0, 0.08, 0.2, 0.42][i],
-                smack: Smack(point: .zero, start: 0)).draw(g)
+    let y = gallery ? Double(height - 110) - Double(i) * 192
+      : whip ? [810.0, 440, 315, 215][i] : 688 - Double(i) * 195
+    g.translateBy(x: d, y: y)
+    if gallery && Style.allCases[i] == .candyCane {
+      g.translateBy(x: 380 - d, y: 66)
+      CandyCane(root: Point(x: 0, y: -280), target: .zero, time: 0, smack: nil).draw(g)
     } else if whip || (gallery && Style.allCases[i] == .whip) {
       let strike = Smack(point: .zero, start: 0)
       Whip(root: Point(x: -d - 112, y: 0), target: .zero,
-           time: gallery ? 0 : [0.0, 0.113, 0.2, 0.42][i], smack: strike).draw(g)
+           time: gallery ? 0 : [0.0, 0.105, 0.19, 0.33][i], smack: strike).draw(g)
     } else if gallery && Style.allCases[i] == .flock {
       g.translateBy(x: 340 - d, y: 0)
       g.clip(to: CGRect(x: -340, y: -90, width: 680, height: 180))

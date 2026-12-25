@@ -17,9 +17,9 @@ Flock sends cream and blue birds circling the pointer. They tuck their wings for
 
 Octopus bobs above the screen edge. Between one and eight arms emerge nearby. Up to two arms hover a short distance from the pointer while the others explore farther away. A left or right click wakes Octopus and makes the nearby arms draw back, uncurl to touch the click location, then recoil. The click still reaches the app underneath.
 
-Candy Cane swings a striped peppermint hook toward each left or right click and springs back silently.
+Candy Cane rises from the bottom of the display. Its base follows the pointer horizontally, even when the pointer moves into a top corner. Left or right click to swing the chunky peppermint hook and send a few gold stars flying. The effect is silent.
 
-Whip has a braided leather handle and a tapered lash. A left or right click sends a loop toward the tip, with a crack timed to contact before the lash recoils. The click still reaches the app underneath. By default the snap comes from the closing part of the macOS screen capture sound. To bundle a custom recording, place it at `Resources/Whip.wav` with its transient 25 ms from the start and rebuild.
+Whip has a black braided handle and a tapered leather lash. A left or right click swings the handle back, sends a broad loop down the lash, then snaps the tip to the click and follows through. The click still reaches the app underneath. The bundled swish and crack play together. To replace the sound, put the sharpest part of the crack 150 ms into `Resources/Whip.wav` and rebuild. Without that file, the app uses the closing snap of the macOS screen capture sound.
 
 Tentacle and Coral Snake rest a short distance from the pointer. Left or right click to make the tip or snout strike the click location and recoil.
 

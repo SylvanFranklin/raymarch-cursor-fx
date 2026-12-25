@@ -11,6 +11,7 @@ final class Canvas: NSView {
   private var cane: CandyCane?
   var crack: AVAudioPlayer?
   var crackStart = 0.0
+  var crackLead = 0.15
   private var flock = Flock()
   var lastTime = 0.0
   @objc func tick(_ link: CADisplayLink) {
@@ -36,8 +37,8 @@ final class Canvas: NSView {
         crack.stop()
         crack.currentTime = crackStart
         crack.prepareToPlay()
-        // The recording peaks 25 ms in. Match the display link's target frame.
-        let delay = now - CACurrentMediaTime() + Smack.contact - 0.025
+        // Start the swish early so the loudest transient lands on the contact frame.
+        let delay = max(0, now - CACurrentMediaTime() + Smack.contact - crackLead)
         crack.play(atTime: crack.deviceCurrentTime + delay)
       }
       smack = Smack(point: pendingClick, start: now)
@@ -52,8 +53,7 @@ final class Canvas: NSView {
     }
     if style == .candyCane {
       if let cane { setNeedsDisplay(cane.bounds) }
-      cane = motion.extensionAmount > 0
-        ? CandyCane(root: motion.anchor, target: motion.center, time: now, smack: smack) : nil
+      cane = motion.extensionAmount > 0 ? CandyCane(motion, time: now, smack: smack) : nil
       if let cane { setNeedsDisplay(cane.bounds) }
       return
     }
@@ -246,12 +246,16 @@ final class App: NSObject, NSApplicationDelegate {
         // Play only the closing snap of the local shutter if no clip is bundled.
         let url = recording ?? URL(fileURLWithPath:
           "/System/Library/Components/CoreAudio.component/Contents/SharedSupport/SystemSounds/system/Screen Capture.aif")
-        canvas.crackStart = recording == nil ? 0.197 : 0
+        if recording == nil {
+          canvas.crackStart = 0.197
+          canvas.crackLead = 0.025
+        }
         canvas.crack = try? AVAudioPlayer(contentsOf: url)
-        canvas.crack?.volume = recording == nil ? 1 : 0.55
+        canvas.crack?.volume = recording == nil ? 1 : 0.85
         canvas.crack?.prepareToPlay()
       }
       canvas.motion.size = screen.frame.size
+      canvas.motion.bottomOnly = style == .candyCane
       canvas.motion.hideWhenIdle = hideWhenIdle
       w.contentView = canvas
       w.setFrame(screen.frame, display: true)

@@ -66,6 +66,7 @@ struct Motion {
   var extensionAmount = 0.0
   var speed = 0.0
   var size: CGSize
+  var bottomOnly = false
   private(set) var position = 0.0
   private var velocity = 0.0
   private var leadTime = 0.0
@@ -121,8 +122,6 @@ struct Motion {
       extensionAmount = max(0, extensionAmount - dt * 6)
       return
     }
-    let path = Perimeter(size: size)
-    let nearest = Edge.allCases.min { $0.distance(target, size) < $1.distance(target, size) }!
     let starting = extensionAmount == 0
     if starting {
       tip = target
@@ -136,6 +135,17 @@ struct Motion {
     tip = tip + offset * gain
     trailingTip = trailingTip + (tip - trailingTip) * (1 - exp(-dt * 3))
     speed += (clamp(offset.length / 125) - speed) * gain
+    extensionAmount = min(1, extensionAmount + dt / 1.65)
+    if bottomOnly {
+      // The straight bottom segment uses x as its perimeter coordinate.
+      // Let the foot trail horizontally without ever steering around a corner.
+      let margin = min(96, size.width / 2)
+      edge = .bottom
+      position = max(margin, min(size.width - margin, trailingTip.x))
+      return
+    }
+    let path = Perimeter(size: size)
+    let nearest = Edge.allCases.min { $0.distance(target, size) < $1.distance(target, size) }!
     if starting || edge.distance(target, size) - nearest.distance(target, size) > 10 {
       edge = nearest
     }
@@ -170,6 +180,5 @@ struct Motion {
     } else {
       velocity = 0
     }
-    extensionAmount = min(1, extensionAmount + dt / 1.65)
   }
 }
