@@ -1,4 +1,5 @@
-SOURCES := $(filter-out Sources/main.swift,$(wildcard Sources/*.swift))
+SOURCES := $(filter-out Sources/Launch.swift,$(wildcard Sources/*.swift))
+TESTS := $(wildcard Tests/*.swift)
 APP := Raymarch Cursor FX.app
 ZIP := .build/Raymarch-Cursor-FX-$(shell cat VERSION).zip
 
@@ -10,9 +11,9 @@ build:
 run: build
 	open "$(APP)"
 
-.build/check: $(SOURCES) Tests/main.swift
+.build/check: $(SOURCES) $(TESTS)
 	mkdir -p .build
-	swiftc $(SOURCES) Tests/main.swift -o $@
+	swiftc $(SOURCES) $(TESTS) -o $@
 
 test: .build/check
 	.build/check .build/gallery.png --gallery

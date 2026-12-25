@@ -57,6 +57,12 @@ open -g 'raymarch-cursor-fx://effects/None'
 
 **Hide After 10 Seconds of Inactivity** starts on. Moving the pointer brings the effect back. Whip leaves its handle visible while idle. **Hide** and **None** hide the entire effect.
 
+### Whip in Herdr
+
+With [Herdr](https://github.com/herdrdev/herdr-app) in front, each crack sends a brief burst of split-color scanlines across the focused pane. A charged strike makes the burst stronger and slightly longer. To keep the whip and sound alone, select Whip in the Cursor FX menu bar app and uncheck **Glitch Active Herdr Pane**. This setting starts on.
+
+Cursor FX reads the local Herdr window status and layout when you release the button. It draws a click-through overlay without capturing the screen or sending input to a terminal. If a dialog is open or the focused pane can’t be located, the whip still cracks as usual. Tested with Herdr desktop 0.1.21 and the default local herdr-core instance.
+
 ## Build and test
 
 Install the Xcode command line tools, then run `make run`. The app builds locally with Swift and the macOS frameworks.
@@ -67,6 +73,8 @@ make test
 .build/check .build/whip.png --whip
 ```
 
-`make test` checks motion, click timing, edge transitions and effect URLs and renders the gallery. The renderer also accepts `--flock`, `--candy`, `--tentacle` and `--gallery`. Omit the flag for Coral Snake.
+`make test` checks motion, click timing, edge transitions, effect URLs, pane geometry and glitch clipping, then renders the gallery. The renderer also accepts `--flock`, `--candy`, `--tentacle` and `--gallery`. Omit the flag for Coral Snake.
+
+To check the live integration, run `.build/check --live-herdr` in a focused local Herdr pane. This verifies timing, cleanup, cancellation and the menu preference with a silent, invisible test window. Run the same command from another terminal with Herdr visible behind it to check that the glitch stays off.
 
 `make artwork` regenerates the app icon and gallery from the Swift drawings. The swish and crack in `Resources/Whip.wav` are timed for contact 150 ms into the clip. `make package` builds a universal Apple silicon and Intel app, checks its signature and bundled assets, and writes a release ZIP under `.build/`. It prints the ZIP’s SHA-256 digest. The [Homebrew formula](https://github.com/SylvanFranklin/homebrew-raymarch/blob/main/Formula/raymarch-cursor-fx.rb) uses the source archive’s digest.

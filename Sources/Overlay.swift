@@ -6,7 +6,14 @@ final class Canvas: NSView {
   var motion = Motion(size: .zero)
   private var octopus: Octopus?
   private var pendingClick: (point: Point, power: Double)?
-  private var smack: Smack?
+  private(set) var smack: Smack?
+  var prepareCrack: ((Smack, Double) -> Void)?
+  var glitch: PaneGlitch? {
+    didSet {
+      if let oldValue { setNeedsDisplay(oldValue.bounds) }
+      if let glitch { setNeedsDisplay(glitch.bounds) }
+    }
+  }
   private var hold: WhipHold?
   private var strikePower = 0.0
   private var whip: Whip?
@@ -39,6 +46,14 @@ final class Canvas: NSView {
   }
 
   func advance(now: Double, target: Point?) {
+    if let glitch {
+      if now >= glitch.start + glitch.duration ||
+          NSWorkspace.shared.frontmostApplication?.bundleIdentifier != HerdrPane.bundleID {
+        self.glitch = nil
+      } else if glitch.frame(at: now) != glitch.frame(at: lastTime) {
+        setNeedsDisplay(glitch.bounds)
+      }
+    }
     let dt = min(0.05, max(0, now - lastTime))
     lastTime = now
     let old = armArea
@@ -64,7 +79,9 @@ final class Canvas: NSView {
         let delay = max(0, now - CACurrentMediaTime() + Smack.contact - crackLead)
         crack.play(atTime: crack.deviceCurrentTime + delay)
       }
-      smack = Smack(point: pendingClick.point, start: now)
+      let hit = Smack(point: pendingClick.point, start: now)
+      smack = hit
+      if style == .whip, target != nil { prepareCrack?(hit, strikePower) }
     }
     if let smack, now - smack.start >= Smack.duration || target == nil {
       self.smack = nil
@@ -112,6 +129,7 @@ final class Canvas: NSView {
   override func draw(_ rect: NSRect) {
     guard let g = NSGraphicsContext.current?.cgContext else { return }
     g.clear(rect)
+    glitch?.draw(g, at: lastTime)
     if style == .flock { return flock.draw(g) }
     if let whip { return whip.draw(g) }
     guard motion.extensionAmount > 0 else { return }
@@ -142,9 +160,12 @@ final class App: NSObject, NSApplicationDelegate {
   var style = Style(rawValue: UserDefaults.standard.string(forKey: "CursorStyle") ?? "") ?? .coral
   var selected: String { visible ? style.rawValue : "None" }
   let idleKey = "HideWhenIdle"
+  let glitchKey = "HerdrWhipGlitch"
+  private var glitchItem: NSMenuItem?
+  var glitchesEnabled: Bool { UserDefaults.standard.bool(forKey: glitchKey) }
   var hideWhenIdle: Bool { UserDefaults.standard.bool(forKey: idleKey) }
   func applicationDidFinishLaunching(_ notification: Notification) {
-    UserDefaults.standard.register(defaults: [idleKey: true])
+    UserDefaults.standard.register(defaults: [idleKey: true, glitchKey: true])
     item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
 
     item.button?.toolTip = "Raymarch Cursor FX"
@@ -174,6 +195,11 @@ final class App: NSObject, NSApplicationDelegate {
     none.target = self
     none.representedObject = "None"
     menu.insertItem(.separator(), at: 4 + Style.allCases.count)
+    let glitch = menu.insertItem(withTitle: "Glitch Active Herdr Pane", action: #selector(toggleGlitch(_:)),
+                                 keyEquivalent: "", at: 2)
+    glitch.target = self
+    glitch.state = glitchesEnabled ? .on : .off
+    glitchItem = glitch
     item.menu = menu
     updateMenu()
     refresh()
@@ -189,6 +215,7 @@ final class App: NSObject, NSApplicationDelegate {
   }
   func updateMenu() {
     UserDefaults.standard.set(selected, forKey: "SelectedEffect")
+    glitchItem?.isHidden = style != .whip
     let icon =
       switch style {
       case .whip: "➰"
@@ -230,6 +257,38 @@ final class App: NSObject, NSApplicationDelegate {
     sender.state = enabled ? .on : .off
     for (window, _) in overlays {
       (window.contentView as? Canvas)?.motion.hideWhenIdle = enabled
+    }
+  }
+  @objc func toggleGlitch(_ sender: NSMenuItem) {
+    let enabled = !glitchesEnabled
+    UserDefaults.standard.set(enabled, forKey: glitchKey)
+    sender.state = enabled ? .on : .off
+  }
+
+  /// Query once during windup, then gate the result on the actual strike. A new
+  /// click, leaving the display or changing effects can cancel a swing before contact.
+  func prepareGlitch(_ hit: Smack, power: Double, canvas: Canvas) {
+    guard glitchesEnabled, let front = NSWorkspace.shared.frontmostApplication,
+          front.bundleIdentifier == HerdrPane.bundleID, let window = canvas.window,
+          let primaryHeight = NSScreen.screens.first?.frame.maxY else { return }
+    let pid = front.processIdentifier
+    let point = window.frame.origin + hit.point
+    let contact = hit.start + Smack.contact
+    // Sample focus near contact so a click that changed panes has taken effect.
+    let delay = max(0, contact - CACurrentMediaTime() - 0.035)
+    DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + delay) { [weak self, weak canvas] in
+      guard let rect = HerdrPane.current(for: pid) else { return }
+      let bounds = HerdrPane.onScreen(rect, primaryHeight: primaryHeight)
+      let burst = PaneGlitch(bounds: bounds, point: point, start: contact, power: power)
+      DispatchQueue.main.asyncAfter(deadline: .now() + max(0, contact - CACurrentMediaTime())) {
+        guard let self, let canvas, canvas.smack?.start == hit.start, canvas.window?.isVisible == true,
+              self.glitchesEnabled, self.visible, self.style == .whip,
+              CACurrentMediaTime() - contact < 0.06,
+              NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return }
+        for (window, _) in self.overlays {
+          (window.contentView as? Canvas)?.glitch = burst.local(to: window.frame)
+        }
+      }
     }
   }
   @objc func quit() { NSApp.terminate(nil) }
@@ -285,6 +344,9 @@ final class App: NSObject, NSApplicationDelegate {
       let canvas = Canvas(frame: NSRect(origin: .zero, size: screen.frame.size))
       canvas.style = style
       if style == .whip {
+        canvas.prepareCrack = { [weak self, weak canvas] hit, power in
+          if let canvas { self?.prepareGlitch(hit, power: power, canvas: canvas) }
+        }
         let recording = Bundle.main.url(forResource: "Whip", withExtension: "wav")
         // Play only the closing snap of the local shutter if no clip is bundled.
         let url = recording ?? URL(fileURLWithPath:
@@ -308,10 +370,3 @@ final class App: NSObject, NSApplicationDelegate {
     }
   }
 }
-
-// Preserve each Mac's selection, including None, before App reads it on first launch.
-EffectRequest.migratePreferences(to: .standard)
-let app = NSApplication.shared
-let delegate = App()
-app.delegate = delegate
-app.run()

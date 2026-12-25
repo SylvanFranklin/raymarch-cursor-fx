@@ -1,5 +1,13 @@
 import AppKit
 
+try checkPaneGeometry()
+checkGlitchFrames()
+MainActor.assumeIsolated { checkWhipReleases() }
+if CommandLine.arguments.contains("--live-herdr") {
+  MainActor.assumeIsolated { checkLiveHerdr() }
+  exit(0)
+}
+
 for choice in Style.allCases.map(\.rawValue) + ["None"] {
   let slug = choice.replacingOccurrences(of: " ", with: "-")
   for scheme in ["raymarch-cursor-fx", "sylvan-tentacle"] {
