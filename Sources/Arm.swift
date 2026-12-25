@@ -19,6 +19,8 @@ enum Style: String, CaseIterable {
   case octopus = "Octopus"
   case flock = "Flock"
   case coral = "Coral Snake"
+  case whip = "Whip"
+  case candyCane = "Candy Cane"
 }
 
 struct Smack {

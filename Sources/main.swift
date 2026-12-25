@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 
 final class Canvas: NSView {
   var style = Style.tentacle
@@ -6,6 +7,10 @@ final class Canvas: NSView {
   private var octopus: Octopus?
   var pendingClick: Point?
   private var smack: Smack?
+  private var whip: Whip?
+  private var cane: CandyCane?
+  var crack: AVAudioPlayer?
+  var crackStart = 0.0
   private var flock = Flock()
   var lastTime = 0.0
   @objc func tick(_ link: CADisplayLink) {
@@ -26,15 +31,37 @@ final class Canvas: NSView {
       return
     }
     if let pendingClick {
-      smack = Smack(point: pendingClick, start: now)
       self.pendingClick = nil
+      if let crack {
+        crack.stop()
+        crack.currentTime = crackStart
+        crack.prepareToPlay()
+        // The recording peaks 25 ms in. Match the display link's target frame.
+        let delay = now - CACurrentMediaTime() + Smack.contact - 0.025
+        crack.play(atTime: crack.deviceCurrentTime + delay)
+      }
+      smack = Smack(point: pendingClick, start: now)
     }
     if let smack, now - smack.start >= Smack.duration || target == nil {
       self.smack = nil
+      if target == nil { crack?.stop() }
     }
     if let smack {
       // Let the rest of the body catch up after a click wakes a hidden arm.
       motion.extensionAmount = max(motion.extensionAmount, clamp((now - smack.start) / 0.36))
+    }
+    if style == .candyCane {
+      if let cane { setNeedsDisplay(cane.bounds) }
+      cane = motion.extensionAmount > 0
+        ? CandyCane(root: motion.anchor, target: motion.center, time: now, smack: smack) : nil
+      if let cane { setNeedsDisplay(cane.bounds) }
+      return
+    }
+    if style == .whip {
+      if let whip { setNeedsDisplay(whip.bounds) }
+      whip = motion.extensionAmount > 0 ? Whip(motion, time: now, smack: smack) : nil
+      if let whip { setNeedsDisplay(whip.bounds) }
+      return
     }
     if style == .octopus {
       octopus?.regions.forEach { setNeedsDisplay($0) }
@@ -54,6 +81,8 @@ final class Canvas: NSView {
     g.clear(rect)
     if style == .flock { return flock.draw(g) }
     guard motion.extensionAmount > 0 else { return }
+    if let cane { return cane.draw(g) }
+    if let whip { return whip.draw(g) }
     if let octopus { return octopus.draw(g) }
     let phase = smack?.phase(at: lastTime) ?? .init()
     let click = smack?.point ?? motion.center
@@ -126,6 +155,8 @@ final class App: NSObject, NSApplicationDelegate {
     UserDefaults.standard.set(selected, forKey: "SelectedEffect")
     let icon =
       switch style {
+      case .whip: "➰"
+      case .candyCane: "🍬"
       case .flock: "🕊️"
       case .tentacle, .octopus: "🐙"
       default: "🐍"
@@ -177,6 +208,7 @@ final class App: NSObject, NSApplicationDelegate {
   func applicationDidChangeScreenParameters(_ notification: Notification) { refresh() }
   func refresh() {
     for (window, link) in overlays {
+      (window.contentView as? Canvas)?.crack?.stop()
       link.invalidate()
       window.orderOut(nil)
     }
@@ -209,6 +241,16 @@ final class App: NSObject, NSApplicationDelegate {
       w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
       let canvas = Canvas(frame: NSRect(origin: .zero, size: screen.frame.size))
       canvas.style = style
+      if style == .whip {
+        let recording = Bundle.main.url(forResource: "Whip", withExtension: "wav")
+        // Play only the closing snap of the local shutter if no clip is bundled.
+        let url = recording ?? URL(fileURLWithPath:
+          "/System/Library/Components/CoreAudio.component/Contents/SharedSupport/SystemSounds/system/Screen Capture.aif")
+        canvas.crackStart = recording == nil ? 0.197 : 0
+        canvas.crack = try? AVAudioPlayer(contentsOf: url)
+        canvas.crack?.volume = recording == nil ? 1 : 0.55
+        canvas.crack?.prepareToPlay()
+      }
       canvas.motion.size = screen.frame.size
       canvas.motion.hideWhenIdle = hideWhenIdle
       w.contentView = canvas

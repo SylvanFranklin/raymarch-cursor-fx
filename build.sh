@@ -2,7 +2,12 @@
 set -eu
 cd "$(dirname "$0")"
 app=Tentacle.app/Contents
-mkdir -p "$app/MacOS"
+mkdir -p "$app/MacOS" "$app/Resources"
+if [ -f Resources/Whip.wav ]; then
+  cp Resources/Whip.wav "$app/Resources/"
+else
+  rm -f "$app/Resources/Whip.wav"
+fi
 cat > "$app/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>

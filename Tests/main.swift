@@ -252,6 +252,17 @@ for hz in [30.0, 60, 120] {
   }
   precondition(chasing.birds.filter { ($0.center - jump).length < 180 }.count >= 2)
 }
+let candy = CommandLine.arguments.contains("--candy")
+let whip = CommandLine.arguments.contains("--whip")
+for frame in 0...68 {
+  let cane = CandyCane(root: scene.anchor, target: scene.center, time: click.start + Double(frame)/100, smack: click)
+  precondition(cane.bounds.contains(cane.tip) && cane.angle.isFinite)
+  if frame == 18 { precondition((cane.tip - click.point).length < 0.001) }
+  let pose = Whip(scene, time: click.start + Double(frame) / 100, smack: click)
+  precondition(pose.sections.allSatisfy { pose.bounds.contains($0.center) && $0.radius > 0 })
+  if frame == 18 { precondition((pose.sections.last!.center - click.point).length < 0.001) }
+  if frame == 0 { precondition((pose.sections.last!.center - scene.tip).length > 45) }
+}
 let flock = CommandLine.arguments.contains("--flock")
 let gallery = CommandLine.arguments.contains("--gallery")
 let width = flock ? 740 : octopus ? 1260 : 680
@@ -274,11 +285,19 @@ if octopus || flock {
   g.fillEllipse(in: CGRect(x: scene.tip.x - 3, y: scene.tip.y - 3, width: 6, height: 6))
 } else {
   let lengths =
-    gallery ? Array(repeating: 580.0, count: Style.allCases.count) : [580.0, 380, 110, 25]
+    gallery || whip || candy ? Array(repeating: 580.0, count: gallery ? Style.allCases.count : 4) : [580.0, 380, 110, 25]
   for (i, d) in lengths.enumerated() {
     g.saveGState()
     g.translateBy(x: d, y: gallery ? Double(height - 110) - Double(i) * 192 : 688 - Double(i) * 195)
-    if gallery && Style.allCases[i] == .flock {
+    if candy || (gallery && Style.allCases[i] == .candyCane) {
+      CandyCane(root: Point(x: -d-112, y: 0), target: .zero,
+                time: gallery ? 0 : [0, 0.08, 0.2, 0.42][i],
+                smack: Smack(point: .zero, start: 0)).draw(g)
+    } else if whip || (gallery && Style.allCases[i] == .whip) {
+      let strike = Smack(point: .zero, start: 0)
+      Whip(root: Point(x: -d - 112, y: 0), target: .zero,
+           time: gallery ? 0 : [0.0, 0.113, 0.2, 0.42][i], smack: strike).draw(g)
+    } else if gallery && Style.allCases[i] == .flock {
       g.translateBy(x: 340 - d, y: 0)
       g.clip(to: CGRect(x: -340, y: -90, width: 680, height: 180))
       g.scaleBy(x: 0.48, y: 0.48)
