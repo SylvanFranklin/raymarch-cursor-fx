@@ -59,9 +59,13 @@ open -g 'raymarch-cursor-fx://effects/None'
 
 ### Whip in Herdr
 
-With [Herdr](https://github.com/herdrdev/herdr-app) in front, each crack sends a brief burst of split-color scanlines across the focused pane. A charged strike makes the burst stronger and slightly longer. To keep the whip and sound alone, select Whip in the Cursor FX menu bar app and uncheck **Glitch Active Herdr Pane**. This setting starts on.
+With [Herdr](https://github.com/herdrdev/herdr-app) in front, each crack sends a burst of scanlines across the focused pane. For a stronger effect, select Whip in the menu bar and check **Distort Herdr Text and Graphics**. Letters, borders and progress bars slide apart in strips, split into red, green and blue, then snap back into place. Hold either mouse button for a second before releasing for a wider tear. The effect never edits terminal data or sends keystrokes.
 
-Cursor FX reads the local Herdr window status and layout when you release the button. It draws a click-through overlay without capturing the screen or sending input to a terminal. If a dialog is open or the focused pane can’t be located, the whip still cracks as usual. Tested with Herdr desktop 0.1.21 and the default local herdr-core instance.
+**Glitch Active Herdr Pane** starts on. By itself it uses only window status and layout information. Uncheck it to keep just the whip and sound.
+
+**Distort Herdr Text and Graphics** starts off. When enabled, Cursor FX asks Herdr to export one image of its own window during the windup. The temporary PNG includes the other visible panes. Cursor FX reads it in a private local folder, removes the file before decoding, and keeps only the focused pane for the animation. It never uploads the image. Changing tabs or resizing a split discards a mismatched frame. If the image arrives too late, the scanlines still work.
+
+Tested with Herdr desktop 0.1.21 and the default local herdr-core instance. If a dialog is open or the focused pane can’t be located, the whip cracks as usual.
 
 ## Build and test
 
@@ -75,6 +79,6 @@ make test
 
 `make test` checks motion, click timing, edge transitions, effect URLs, pane geometry and glitch clipping, then renders the gallery. The renderer also accepts `--flock`, `--candy`, `--tentacle` and `--gallery`. Omit the flag for Coral Snake.
 
-To check the live integration, run `.build/check --live-herdr` in a focused local Herdr pane. This verifies timing, cleanup, cancellation and the menu preference with a silent, invisible test window. Run the same command from another terminal with Herdr visible behind it to check that the glitch stays off.
+To check the live integration, run `.build/check --live-herdr` in a focused local Herdr pane. This verifies timing, cleanup, cancellation and the menu preference with a silent, invisible test window. Run the same command from another terminal with Herdr visible behind it to check that the glitch stays off. For an end-to-end test including a temporary image of the current Herdr window, run `make test-herdr` from a focused local pane.
 
 `make artwork` regenerates the app icon and gallery from the Swift drawings. The swish and crack in `Resources/Whip.wav` are timed for contact 150 ms into the clip. `make package` builds a universal Apple silicon and Intel app, checks its signature and bundled assets, and writes a release ZIP under `.build/`. It prints the ZIP’s SHA-256 digest. The [Homebrew formula](https://github.com/SylvanFranklin/homebrew-raymarch/blob/main/Formula/raymarch-cursor-fx.rb) uses the source archive’s digest.

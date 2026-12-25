@@ -3,7 +3,7 @@ TESTS := $(wildcard Tests/*.swift)
 APP := Raymarch Cursor FX.app
 ZIP := .build/Raymarch-Cursor-FX-$(shell cat VERSION).zip
 
-.PHONY: build test run artwork package
+.PHONY: build test test-herdr run artwork package
 
 build:
 	./build.sh
@@ -17,6 +17,12 @@ run: build
 
 test: .build/check
 	.build/check .build/gallery.png --gallery
+
+# Opt in to a real window export. Use the same optimization as the installed app.
+test-herdr:
+	mkdir -p .build
+	swiftc -O $(SOURCES) $(TESTS) -o .build/check-herdr
+	.build/check-herdr --live-herdr --distort
 
 artwork: test
 	swiftc $(SOURCES) Tools/main.swift -o .build/artwork

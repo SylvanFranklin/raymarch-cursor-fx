@@ -161,8 +161,11 @@ final class App: NSObject, NSApplicationDelegate {
   var selected: String { visible ? style.rawValue : "None" }
   let idleKey = "HideWhenIdle"
   let glitchKey = "HerdrWhipGlitch"
-  private var glitchItem: NSMenuItem?
+  let distortKey = "HerdrWhipDistortContents"
+  private var glitchItem, distortItem: NSMenuItem?
+  private var exportingFrame = false
   var glitchesEnabled: Bool { UserDefaults.standard.bool(forKey: glitchKey) }
+  var distortContents: Bool { UserDefaults.standard.bool(forKey: distortKey) }
   var hideWhenIdle: Bool { UserDefaults.standard.bool(forKey: idleKey) }
   func applicationDidFinishLaunching(_ notification: Notification) {
     UserDefaults.standard.register(defaults: [idleKey: true, glitchKey: true])
@@ -200,6 +203,13 @@ final class App: NSObject, NSApplicationDelegate {
     glitch.target = self
     glitch.state = glitchesEnabled ? .on : .off
     glitchItem = glitch
+    let distort = menu.insertItem(withTitle: "Distort Herdr Text and Graphics", action: #selector(toggleDistortion(_:)),
+                                  keyEquivalent: "", at: 3)
+    distort.indentationLevel = 1
+    distort.toolTip = "Use a temporary image of Herdr’s window to distort the focused pane on each crack."
+    distort.target = self
+    distort.state = distortContents ? .on : .off
+    distortItem = distort
     item.menu = menu
     updateMenu()
     refresh()
@@ -216,6 +226,7 @@ final class App: NSObject, NSApplicationDelegate {
   func updateMenu() {
     UserDefaults.standard.set(selected, forKey: "SelectedEffect")
     glitchItem?.isHidden = style != .whip
+    distortItem?.isHidden = style != .whip || !glitchesEnabled
     let icon =
       switch style {
       case .whip: "➰"
@@ -263,10 +274,62 @@ final class App: NSObject, NSApplicationDelegate {
     let enabled = !glitchesEnabled
     UserDefaults.standard.set(enabled, forKey: glitchKey)
     sender.state = enabled ? .on : .off
+    distortItem?.isHidden = !enabled
+  }
+  @objc func toggleDistortion(_ sender: NSMenuItem) {
+    let enabled = !distortContents
+    UserDefaults.standard.set(enabled, forKey: distortKey)
+    sender.state = enabled ? .on : .off
   }
 
-  /// Query once during windup, then gate the result on the actual strike. A new
-  /// click, leaving the display or changing effects can cancel a swing before contact.
+  private func striking(_ hit: Smack, on canvas: Canvas, in pid: pid_t) -> Bool {
+    canvas.smack?.start == hit.start && canvas.window?.isVisible == true &&
+      glitchesEnabled && visible && style == .whip &&
+      NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
+  }
+
+  /// Start early, never queue a backlog of window exports, and check focus again
+  /// after measuring the pane. The display link and the sound never wait on PNG I/O.
+  private func prepareFrame(_ hit: Smack, power: Double, canvas: Canvas,
+                            pid: pid_t) -> Task<(HerdrPane.Target, HerdrFrame)?, Never>? {
+    guard distortContents, !exportingFrame else { return nil }
+    exportingFrame = true
+    return Task { @MainActor [weak self, weak canvas] in
+      defer { self?.exportingFrame = false }
+      let measured = await Task.detached(priority: .userInitiated) { HerdrPane.current(for: pid) }.value
+      guard let self, let canvas, let target = measured, self.distortContents,
+            self.striking(hit, on: canvas, in: pid),
+            let height = NSScreen.screens.first?.frame.maxY,
+            NSScreen.screens.contains(where: {
+              $0.frame.intersects(HerdrPane.onScreen(target.rect, primaryHeight: height))
+            }),
+            CACurrentMediaTime() < hit.start + Smack.contact else { return nil }
+      let image = await Task.detached(priority: .userInitiated) {
+        HerdrFrame.capture(target, power: power)
+      }.value
+      guard let image else { return nil }
+      return (target, image)
+    }
+  }
+
+  /// Stop a brief freeze-frame from following the user into another tab or a
+  /// resized split. Recheck metadata only, for the few frames the image is visible.
+  @MainActor private func watchPane(_ target: HerdrPane.Target, pid: pid_t, contact: Double, end: Double) async {
+    while CACurrentMediaTime() + 0.045 < end {
+      try? await Task.sleep(for: .milliseconds(45))
+      let views = overlays.compactMap { $0.0.contentView as? Canvas }.filter { $0.glitch?.start == contact }
+      if views.isEmpty { return }
+      let active = glitchesEnabled && distortContents && NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
+      let latest = active ? await Task.detached { HerdrPane.current(for: pid) }.value : nil
+      if latest != target {
+        for view in views where view.glitch?.start == contact { view.glitch = nil }
+        return
+      }
+    }
+  }
+
+  /// Gate the result on the actual strike. A new click, leaving the display
+  /// or changing effects can cancel a swing before contact.
   func prepareGlitch(_ hit: Smack, power: Double, canvas: Canvas) {
     guard glitchesEnabled, let front = NSWorkspace.shared.frontmostApplication,
           front.bundleIdentifier == HerdrPane.bundleID, let window = canvas.window,
@@ -274,21 +337,32 @@ final class App: NSObject, NSApplicationDelegate {
     let pid = front.processIdentifier
     let point = window.frame.origin + hit.point
     let contact = hit.start + Smack.contact
+    let frame = prepareFrame(hit, power: power, canvas: canvas, pid: pid)
     // Sample focus near contact so a click that changed panes has taken effect.
-    let delay = max(0, contact - CACurrentMediaTime() - 0.035)
-    DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + delay) { [weak self, weak canvas] in
-      guard let rect = HerdrPane.current(for: pid) else { return }
-      let bounds = HerdrPane.onScreen(rect, primaryHeight: primaryHeight)
-      let burst = PaneGlitch(bounds: bounds, point: point, start: contact, power: power)
-      DispatchQueue.main.asyncAfter(deadline: .now() + max(0, contact - CACurrentMediaTime())) {
-        guard let self, let canvas, canvas.smack?.start == hit.start, canvas.window?.isVisible == true,
-              self.glitchesEnabled, self.visible, self.style == .whip,
-              CACurrentMediaTime() - contact < 0.06,
-              NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return }
-        for (window, _) in self.overlays {
-          (window.contentView as? Canvas)?.glitch = burst.local(to: window.frame)
-        }
+    let delay = max(0, contact - CACurrentMediaTime() - (frame == nil ? 0.035 : 0.004))
+    Task { @MainActor [weak self, weak canvas] in
+      try? await Task.sleep(for: .seconds(delay))
+      guard let self, let canvas, self.striking(hit, on: canvas, in: pid) else { return }
+      let measured = await Task.detached(priority: .userInitiated) { HerdrPane.current(for: pid) }.value
+      guard let target = measured else { return }
+      let bounds = HerdrPane.onScreen(target.rect, primaryHeight: primaryHeight)
+      var burst = PaneGlitch(bounds: bounds, point: point, start: contact, power: power)
+      try? await Task.sleep(for: .seconds(max(0, contact - CACurrentMediaTime())))
+      guard self.striking(hit, on: canvas, in: pid), CACurrentMediaTime() - contact < 0.06 else { return }
+      for (window, _) in self.overlays {
+        (window.contentView as? Canvas)?.glitch = burst.local(to: window.frame)
       }
+
+      // A different tab can have the same rectangle. Never paint its text.
+      guard let frame, let (original, image) = await frame.value, original == target,
+            self.distortContents, self.striking(hit, on: canvas, in: pid),
+            CACurrentMediaTime() - contact < 0.08 else { return }
+      burst.contents = image
+      for (window, _) in self.overlays {
+        guard let view = window.contentView as? Canvas, view.glitch?.start == contact else { continue }
+        view.glitch?.contents = image
+      }
+      await self.watchPane(target, pid: pid, contact: contact, end: contact + burst.duration)
     }
   }
   @objc func quit() { NSApp.terminate(nil) }

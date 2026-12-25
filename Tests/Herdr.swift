@@ -76,7 +76,7 @@ func checkPaneGeometry() throws {
 func checkGlitchFrames() {
   let start = 10.0
   let box = CGRect(x: -80, y: 20, width: 160, height: 80)
-  let hit = PaneGlitch(bounds: box, point: .init(x: -12, y: 70), start: start, power: 1)
+  var hit = PaneGlitch(bounds: box, point: .init(x: -12, y: 70), start: start, power: 1)
   let tap = PaneGlitch(bounds: box, point: hit.point, start: start, power: 0)
   precondition(hit.frame(at: start - 0.001) == nil && hit.frame(at: start) == 0)
   precondition(tap.duration < hit.duration && hit.frame(at: start + hit.duration) == nil)
@@ -94,16 +94,56 @@ func checkGlitchFrames() {
     return Array(UnsafeBufferPointer(start: g.data!.assumingMemoryBound(to: UInt32.self), count: w * h))
   }
   let both = CGRect(x: -100, y: 0, width: 200, height: 120)
-  let pixels = raster(both, start)
-  let left = raster(CGRect(x: -100, y: 0, width: 100, height: 120), start)
-  let right = raster(CGRect(x: 0, y: 0, width: 100, height: 120), start)
-  precondition(pixels.contains { $0 != 0 } && pixels != raster(both, start + 0.04))
-  precondition(raster(both, start + hit.duration).allSatisfy { $0 == 0 })
-  for (i, pixel) in pixels.enumerated() {
-    let x = i % 200, y = i / 200
-    precondition(pixel == (x < 100 ? left : right)[y * 100 + x % 100])
-    if !(20..<180).contains(x) || !(20..<100).contains(y) { precondition(pixel == 0) }
+  let original = raster(both, start)
+  for source: HerdrFrame? in [nil, checkPanePixels()] {
+    hit.contents = source
+    let pixels = raster(both, start)
+    let left = raster(CGRect(x: -100, y: 0, width: 100, height: 120), start)
+    let right = raster(CGRect(x: 0, y: 0, width: 100, height: 120), start)
+    precondition(pixels.contains { $0 != 0 } && pixels != raster(both, start + 0.04))
+    precondition(raster(both, start + hit.duration).allSatisfy { $0 == 0 })
+    if source != nil { precondition(pixels != original) }
+    for (i, pixel) in pixels.enumerated() {
+      let x = i % 200, y = i / 200
+      precondition(pixel == (x < 100 ? left : right)[y * 100 + x % 100])
+      if !(20..<180).contains(x) || !(20..<100).contains(y) { precondition(pixel == 0) }
+    }
   }
+}
+
+private func checkPanePixels() -> HerdrFrame {
+  // A 2x window with a magenta neighbor. Draw white strokes near the top
+  // of the target, so a flipped crop or an extra column is detectable.
+  let window = CGRect(x: -500, y: 60, width: 240, height: 180)
+  let pane = CGRect(x: -470, y: 80, width: 160, height: 80)
+  let g = CGContext(data: nil, width: 480, height: 360, bitsPerComponent: 8, bytesPerRow: 0,
+                    space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+  g.setFillColor(color(0xff00ff))
+  g.fill(CGRect(x: 0, y: 0, width: 480, height: 360))
+  g.setFillColor(color(0x000000))
+  g.fill(CGRect(x: 60, y: 160, width: 320, height: 160))
+  g.setFillColor(color(0xffffff))
+  g.fill(CGRect(x: 110, y: 210, width: 2, height: 100))
+  g.fill(CGRect(x: 110, y: 310, width: 240, height: 2))
+  let image = g.makeImage()!
+  let frame = HerdrFrame(image, window: window, pane: pane, power: 1)!
+  precondition(frame.clean.width == 320 && frame.clean.height == 160)
+  func rgb(_ source: CGImage, _ x: Int, _ y: Int) -> UInt32 {
+    let data = source.dataProvider!.data!
+    let offset = y * source.bytesPerRow + x * 4
+    return withExtendedLifetime(data) {
+      let p = CFDataGetBytePtr(data)! + offset
+      return UInt32(p[2]) << 16 | UInt32(p[1]) << 8 | UInt32(p[0])
+    }
+  }
+  precondition(rgb(frame.clean, 0, 0) == 0 && rgb(frame.clean, 319, 159) == 0)
+  precondition(rgb(frame.clean, 50, 20) == 0xffffff && rgb(frame.clean, 50, 140) == 0)
+  precondition(rgb(frame.split, 42, 20) == 0x0000ff && rgb(frame.split, 58, 20) == 0xff0000)
+  precondition(rgb(frame.split, 50, 20) == 0x00ff00)
+  precondition(HerdrFrame(image, window: window, pane: pane.offsetBy(dx: -100, dy: 0), power: 0) == nil)
+  precondition(HerdrFrame(image, window: window.insetBy(dx: -80, dy: 0), pane: pane, power: 1) == nil)
+  return frame
 }
 
 @MainActor func checkWhipReleases() {
@@ -140,13 +180,13 @@ func checkGlitchFrames() {
 @MainActor func checkLiveHerdr() {
   NSApplication.shared.setActivationPolicy(.accessory)
   guard let herdr = NSRunningApplication.runningApplications(withBundleIdentifier: HerdrPane.bundleID).first,
-        let rect = HerdrPane.current(for: herdr.processIdentifier),
+        let target = HerdrPane.current(for: herdr.processIdentifier),
         let primary = NSScreen.screens.first else {
     print("Open a local pane in Herdr first.")
     exit(1)
   }
   let active = herdr.isActive
-  let bounds = HerdrPane.onScreen(rect, primaryHeight: primary.frame.maxY)
+  let bounds = HerdrPane.onScreen(target.rect, primaryHeight: primary.frame.maxY)
   // A pane's center may sit between displays or outside a partially visible window.
   // After a Space change macOS can also report the entire window off screen.
   let display = NSScreen.screens.first { $0.frame.intersects(bounds) }
@@ -160,6 +200,8 @@ func checkGlitchFrames() {
   let app = App()
   app.style = .whip
   app.visible = true
+  let distort = CommandLine.arguments.contains("--distort")
+  UserDefaults.standard.register(defaults: [app.distortKey: distort])
   let window = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
   window.alphaValue = 0
   window.ignoresMouseEvents = true
@@ -189,6 +231,8 @@ func checkGlitchFrames() {
     } else {
       let expected = bounds.offsetBy(dx: -window.frame.minX, dy: -window.frame.minY)
       precondition(canvas.glitch?.bounds == expected && canvas.glitch?.start == time + Smack.contact)
+      precondition((canvas.glitch?.contents != nil) == distort)
+      if distort { print("Herdr frame arrived for contact.") }
       canvas.advance(now: time + 0.5, target: point)
       precondition(canvas.glitch == nil)
     }

@@ -1,9 +1,15 @@
 import AppKit
 
 /// Herdr's window reports focus, while its layout and local core hold the split trees.
-/// Resolve them during the windup, off the display link. Never read a terminal screen.
+/// Resolve them during the windup, off the display link.
 enum HerdrPane {
   static let bundleID = "dev.herdr.app"
+
+  /// Keep identity as well as bounds. Two tabs can occupy the exact same pixels.
+  struct Target: Equatable {
+    let window, rect: CGRect
+    let tab, pane, socket: String
+  }
 
   struct Status: Decodable {
     let tab, focused_pane, layout: String
@@ -46,7 +52,7 @@ enum HerdrPane {
     CGRect(x: rect.minX, y: primaryHeight - rect.maxY, width: rect.width, height: rect.height)
   }
 
-  static func current(for pid: pid_t) -> CGRect? {
+  static func current(for pid: pid_t) -> Target? {
     guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
                                                   kCGNullWindowID) as? [[String: Any]],
           let window = windows.first(where: {
@@ -63,12 +69,13 @@ enum HerdrPane {
                    core: URL(fileURLWithPath: state + "/herdr-core/default/docs.json"))
   }
 
-  static func resolve(in window: CGRect, app: URL, core: URL) -> CGRect? {
+  static func resolve(in window: CGRect, app: URL, core: URL) -> Target? {
     let decoder = JSONDecoder()
     func load<T: Decodable>(_ type: T.Type, _ file: URL) -> T? {
       try? decoder.decode(type, from: Data(contentsOf: file))
     }
-    guard let status = status(at: app.appendingPathComponent("herdr-app.sock").path),
+    let socket = app.appendingPathComponent("herdr-app.sock").path
+    guard let status: Status = request(["status": true], at: socket),
           status.overlays?.isEmpty != false,
           !status.layout.isEmpty, !status.layout.contains("/"),
           let view = load(ViewState.self, app.appendingPathComponent("view.json")),
@@ -80,12 +87,14 @@ enum HerdrPane {
     }
     let stateURL = app.appendingPathComponent("layouts/.state/\(status.layout).json")
     let saved = load(LayoutState.self, stateURL)?.nodes ?? [:]
-    return rect(status: status, window: window, layout: layout, saved: saved, tab: tab.root, zoomed: state.zoomed)
+    guard let pane = rect(status: status, window: window, layout: layout, saved: saved,
+                          tab: tab.root, zoomed: state.zoomed) else { return nil }
+    return Target(window: window, rect: pane, tab: status.tab, pane: status.focused_pane, socket: socket)
   }
 
-  /// The same read-only request as herdr-app status. No subprocess on each click.
-  /// An absent, busy or incompatible window simply doesn't get a glitch.
-  private static func status(at path: String) -> Status? {
+  /// The same local, one-line requests as herdr-app status and herdr-app shot.
+  static func request<Reply: Decodable>(_ command: [String: Any], at path: String,
+                                        timeout: Int32 = 45_000) -> Reply? {
     var address = sockaddr_un()
     let bytes = Array(path.utf8) + [0]
     guard bytes.count <= MemoryLayout.size(ofValue: address.sun_path) else { return nil }
@@ -96,7 +105,7 @@ enum HerdrPane {
     guard socket >= 0 else { return nil }
     defer { close(socket) }
     var yes: Int32 = 1
-    var limit = timeval(tv_sec: 0, tv_usec: 45_000)
+    var limit = timeval(tv_sec: 0, tv_usec: timeout)
     guard setsockopt(socket, SOL_SOCKET, SO_NOSIGPIPE, &yes, socklen_t(MemoryLayout.size(ofValue: yes))) == 0,
           setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, &limit, socklen_t(MemoryLayout.size(ofValue: limit))) == 0,
           setsockopt(socket, SOL_SOCKET, SO_SNDTIMEO, &limit, socklen_t(MemoryLayout.size(ofValue: limit))) == 0
@@ -106,15 +115,18 @@ enum HerdrPane {
       pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(socket, $0, size) }
     }
     guard connected == 0 else { return nil }
-    let request = "{\"status\":true}\n"
-    guard request.withCString({ send(socket, $0, request.utf8.count, 0) }) == request.utf8.count else { return nil }
+    guard var message = try? JSONSerialization.data(withJSONObject: command) else { return nil }
+    message.append(10)
+    guard message.withUnsafeBytes({ send(socket, $0.baseAddress, $0.count, 0) }) == message.count else {
+      return nil
+    }
     var reply = Data()
     var buffer = [UInt8](repeating: 0, count: 4096)
     while reply.count < 65536 {
       let count = recv(socket, &buffer, buffer.count, 0)
       guard count > 0 else { return nil }
       reply.append(buffer, count: count)
-      if reply.last == 10 { return try? JSONDecoder().decode(Status.self, from: reply) }
+      if reply.last == 10 { return try? JSONDecoder().decode(Reply.self, from: reply) }
     }
     return nil
   }
