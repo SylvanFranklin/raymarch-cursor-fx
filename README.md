@@ -1,4 +1,6 @@
-# Raymarch Cursor FX
+<img src="Logo.svg" width="88" alt="">
+
+# Raymarch: Cursor
 
 Six click-through cursor effects for macOS 14 and later. Use the menu bar app on its own or control it from [Raymarch](https://github.com/SylvanFranklin/raymarch). Your clicks and drags still reach the app underneath.
 
@@ -15,13 +17,13 @@ brew install sylvanfranklin/raymarch/raymarch-cursor-fx
 raymarch-cursor-fx
 ```
 
-The last command opens **Raymarch Cursor FX** in the menu bar. The first launch starts with Coral Snake. Select **None** to remove the overlay, or quit from the menu bar. Each Mac remembers its selection and idle setting. Reopening the app toggles visibility. It never adds a login item.
+The last command opens **Raymarch: Cursor** in the menu bar. The first launch starts with Coral Snake. Select **None** to remove the overlay, or quit from the menu bar. Each Mac remembers its selection and idle setting. Reopening the app toggles visibility. It never adds a login item.
 
-Upgrading from Tentacle? Quit the old app first. Cursor FX imports your last style, visibility and idle setting on first launch.
+Upgrading from Tentacle? Quit the old app first. Raymarch: Cursor imports your last style, visibility and idle setting on first launch.
 
 ## Control it from Raymarch
 
-Cursor FX is an optional companion. In `raymarch:extensions`, turn on **cursor**, then run **cursor:effects**. Type to filter, press Return to choose, or press **⌘H** on a row to record a global shortcut. A checkmark follows the current selection, including None.
+Raymarch: Cursor is an optional companion. In `raymarch:extensions`, turn on **cursor**, then run **cursor:effects**. Type to filter, press Return to choose, or press **⌘H** on a row to record a global shortcut. A checkmark follows the current selection, including None.
 
 An effect shortcut toggles that effect. Press ⌥⇧W once for Whip and again to turn it off. Pressing ⌥⇧O while Whip is on switches directly to Octopus. Choosing the current effect in the menu keeps it on. **None** always turns effects off.
 
@@ -63,7 +65,7 @@ With [Herdr](https://github.com/herdrdev/herdr-app) in front, each crack sends a
 
 **Glitch Active Herdr Pane** starts on. By itself it uses only window status and layout information. Uncheck it to keep just the whip and sound.
 
-**Distort Herdr Text and Graphics** starts off. When enabled, Cursor FX asks Herdr to export one image of its own window during the windup. The temporary PNG includes the other visible panes. Cursor FX reads it in a private local folder, removes the file before decoding, and keeps only the focused pane for the animation. It never uploads the image. Changing tabs or resizing a split discards a mismatched frame. If the image arrives too late, the scanlines still work.
+**Distort Herdr Text and Graphics** starts off. When enabled, Raymarch: Cursor asks Herdr to export one image of its own window during the windup. The temporary PNG includes the other visible panes. Raymarch: Cursor reads it in a private local folder, removes the file before decoding, and keeps only the focused pane for the animation. It never uploads the image. Changing tabs or resizing a split discards a mismatched frame. If the image arrives too late, the scanlines still work.
 
 Tested with Herdr desktop 0.1.21 and the default local herdr-core instance. If a dialog is open or the focused pane can’t be located, the whip cracks as usual.
 
@@ -81,4 +83,4 @@ make test
 
 To check the live integration, run `.build/check --live-herdr` in a focused local Herdr pane. This verifies timing, cleanup, cancellation and the menu preference with a silent, invisible test window. Run the same command from another terminal with Herdr visible behind it to check that the glitch stays off. For an end-to-end test including a temporary image of the current Herdr window, run `make test-herdr` from a focused local pane.
 
-`make artwork` regenerates the app icon and gallery from the Swift drawings. The swish and crack in `Resources/Whip.wav` are timed for contact 150 ms into the clip. `make package` builds a universal Apple silicon and Intel app, checks its signature and bundled assets, and writes a release ZIP under `.build/`. It prints the ZIP’s SHA-256 digest. The [Homebrew formula](https://github.com/SylvanFranklin/homebrew-raymarch/blob/main/Formula/raymarch-cursor-fx.rb) uses the source archive’s digest.
+`make artwork` regenerates the icon from `Logo.svg` with librsvg (`brew install librsvg`) and the gallery from the Swift drawings. The swish and crack in `Resources/Whip.wav` are timed for contact 150 ms into the clip. `make package` builds a universal Apple silicon and Intel app, checks its signature and bundled assets, and writes a release ZIP under `.build/`. It prints the ZIP’s SHA-256 digest. The [Homebrew formula](https://github.com/SylvanFranklin/homebrew-raymarch/blob/main/Formula/raymarch-cursor-fx.rb) uses the source archive’s digest.

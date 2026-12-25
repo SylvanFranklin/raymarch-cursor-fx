@@ -171,10 +171,10 @@ final class App: NSObject, NSApplicationDelegate {
     UserDefaults.standard.register(defaults: [idleKey: true, glitchKey: true])
     item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
 
-    item.button?.toolTip = "Raymarch Cursor FX"
+    item.button?.toolTip = "Raymarch: Cursor"
     let menu = NSMenu()
     for (title, action, key) in [
-      ("Hide", #selector(toggle), "h"), ("Quit Raymarch Cursor FX", #selector(quit), "q"),
+      ("Hide", #selector(toggle), "h"), ("Quit Raymarch: Cursor", #selector(quit), "q"),
     ] {
       menu.addItem(withTitle: title, action: action, keyEquivalent: key).target = self
     }

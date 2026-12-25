@@ -25,9 +25,7 @@ test-herdr:
 	.build/check-herdr --live-herdr --distort
 
 artwork: test
-	swiftc $(SOURCES) Tools/main.swift -o .build/artwork
-	.build/artwork
-	iconutil -c icns -o Resources/AppIcon.icns .build/AppIcon.iconset
+	sh Tools/icon.sh
 	cp .build/gallery.png Gallery.png
 
 package: test

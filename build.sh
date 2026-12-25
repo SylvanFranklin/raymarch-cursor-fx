@@ -13,7 +13,8 @@ cat > "$app/Info.plist" <<PLIST
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>$exe</string>
 <key>CFBundleIdentifier</key><string>dev.raymarch.CursorFX</string>
-<key>CFBundleName</key><string>Raymarch Cursor FX</string>
+<key>CFBundleDisplayName</key><string>Raymarch: Cursor</string>
+<key>CFBundleName</key><string>Raymarch: Cursor</string>
 <key>CFBundleIconFile</key><string>AppIcon.icns</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
 <key>CFBundleVersion</key><string>$version</string>
