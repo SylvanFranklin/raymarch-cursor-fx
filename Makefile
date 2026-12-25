@@ -1,0 +1,32 @@
+SOURCES := $(filter-out Sources/main.swift,$(wildcard Sources/*.swift))
+APP := Raymarch Cursor FX.app
+ZIP := .build/Raymarch-Cursor-FX-$(shell cat VERSION).zip
+
+.PHONY: build test run artwork package
+
+build:
+	./build.sh
+
+run: build
+	open "$(APP)"
+
+.build/check: $(SOURCES) Tests/main.swift
+	mkdir -p .build
+	swiftc $(SOURCES) Tests/main.swift -o $@
+
+test: .build/check
+	.build/check .build/gallery.png --gallery
+
+artwork: test
+	swiftc $(SOURCES) Tools/main.swift -o .build/artwork
+	.build/artwork
+	iconutil -c icns -o Resources/AppIcon.icns .build/AppIcon.iconset
+	cp .build/gallery.png Gallery.png
+
+package: test
+	UNIVERSAL=1 ./build.sh
+	cmp Resources/Whip.wav "$(APP)/Contents/Resources/Whip.wav"
+	cmp Resources/AppIcon.icns "$(APP)/Contents/Resources/AppIcon.icns"
+	rm -f "$(ZIP)"
+	ditto -c -k --keepParent "$(APP)" "$(ZIP)"
+	shasum -a 256 "$(ZIP)"

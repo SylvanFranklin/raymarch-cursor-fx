@@ -146,10 +146,10 @@ final class App: NSObject, NSApplicationDelegate {
     UserDefaults.standard.register(defaults: [idleKey: true])
     item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
 
-    item.button?.toolTip = "Tentacle"
+    item.button?.toolTip = "Raymarch Cursor FX"
     let menu = NSMenu()
     for (title, action, key) in [
-      ("Hide Tentacle", #selector(toggle), "h"), ("Quit Tentacle", #selector(quit), "q"),
+      ("Hide", #selector(toggle), "h"), ("Quit Raymarch Cursor FX", #selector(quit), "q"),
     ] {
       menu.addItem(withTitle: title, action: action, keyEquivalent: key).target = self
     }
@@ -178,10 +178,8 @@ final class App: NSObject, NSApplicationDelegate {
     refresh()
   }
   func application(_ application: NSApplication, open urls: [URL]) {
-    guard let url = urls.last, url.scheme == "sylvan-tentacle", url.host == "effects" else {
-      return
-    }
-    select(url.lastPathComponent.replacingOccurrences(of: "-", with: " "))
+    guard let url = urls.last, let effect = EffectRequest.name(for: url) else { return }
+    select(effect)
   }
   func updateMenu() {
     let selected = visible ? style.rawValue : "None"
@@ -306,6 +304,8 @@ final class App: NSObject, NSApplicationDelegate {
   }
 }
 
+// Preserve each Mac's selection, including None, before App reads it on first launch.
+EffectRequest.migratePreferences(to: .standard)
 let app = NSApplication.shared
 let delegate = App()
 app.delegate = delegate

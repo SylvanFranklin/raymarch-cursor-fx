@@ -1,41 +1,66 @@
-# Tentacle
+# Raymarch Cursor FX
 
-Click-through cursor effects for macOS 14 or later. Run `./build.sh` with the Xcode command line tools installed, then `open Tentacle.app`. Use the menu bar to select an effect, hide, show, or quit. Coral Snake is the initial style. Each Mac remembers your choice. Launching the app leaves login items unchanged.
+Six click-through cursor effects for macOS 14 and later. Use the menu bar app on its own or control it from [Raymarch](https://github.com/SylvanFranklin/raymarch). Your clicks and drags still reach the app underneath.
 
-**Hide After 10 Seconds of Inactivity** is on by default. Each Mac remembers its own setting. After ten seconds of inactivity the effect retreats, leaving Whip's handle visible if Whip is selected. Moving the pointer brings the effect back. Tentacle, Octopus, Coral Snake, Whip's lash, and Candy Cane take 0.95 seconds to retreat and 1.65 seconds to enter on launch or after a full retreat. Birds fly at their own speeds. Manual Hide keeps the entire effect offscreen until you show it again.
+![Tentacle, Octopus, Flock, Coral Snake, Whip and Candy Cane following the pointer](Gallery.png)
 
-Search **cursor:effects** in Raymarch, then filter or select Tentacle, Octopus, Flock, Coral Snake, Whip, Candy Cane, or None. A checkmark marks the current selection, including None when the overlay is disabled. Reopening the app directly toggles visibility.
-
-On both Macs, Raymarch's personal build reads the `choices` list in `~/.config/raymarch/commands/tentacle.lua`. The setting `choice_preference = "local.sylvan.Tentacle:SelectedEffect"` keeps the checkmark in sync with the menu bar. To select an effect from the shell, replace spaces in its name with hyphens. Each command starts Tentacle if needed.
+## Install
 
 ```sh
-open -g -a "$HOME/tentacle/Tentacle.app" sylvan-tentacle://effects/Whip
-open -g -a "$HOME/tentacle/Tentacle.app" sylvan-tentacle://effects/Candy-Cane
+brew tap sylvanfranklin/raymarch
+brew trust sylvanfranklin/raymarch
+brew install --cask raymarch-cursor-fx
 ```
 
-Flock sends cream and blue birds circling the pointer. They tuck their wings for a roll on descending turns and weave away from the flock as they leave the screen. Each bird waits 0.16 to 0.33 seconds before chasing a pointer move.
+Open **Raymarch Cursor FX** to use the menu bar. The first launch starts with Coral Snake. Select **None** to remove the overlay, or quit from the menu bar. Each Mac remembers its selection and idle setting. Reopening the app toggles visibility. It never adds a login item.
 
-Octopus bobs above the screen edge. Between one and eight arms emerge nearby. Up to two arms hover a short distance from the pointer while the others explore farther away. A left or right click wakes Octopus and makes the nearby arms draw back, uncurl to touch the click location, then recoil. The click still reaches the app underneath.
+Upgrading from Tentacle? Quit the old app first. Cursor FX imports your last style, visibility and idle setting on first launch.
 
-Candy Cane rises from the bottom of the display. Its base follows the pointer horizontally, even when the pointer moves into a top corner. Left or right click to swing the chunky peppermint hook and send a few gold stars flying. The effect is silent.
+## Control it from Raymarch
 
-Whip keeps its black braided handle near the lower left of the active display, entirely within the bottom third. Tap either mouse button for a quick snap. Hold to draw the lash into a loop. A gold highlight reaches the tip at full power after one second. Release to strike the pointer's location. At full power the louder crack carries the lash across 80% of the display's width, or 80% of its height in portrait. The click or drag still reaches the app underneath.
+Cursor FX is an optional companion. In `raymarch:extensions`, turn on **cursor**, then run **cursor:effects**. Type to filter, press Return to choose, or press **⌘H** on a row to record a global shortcut. A checkmark follows the current selection, including None.
 
-The bundled swish and crack play together. To replace the sound, put the sharpest part of the crack 150 ms into `Resources/Whip.wav` and rebuild. Without that file, the app uses the closing snap of the macOS screen capture sound.
+To configure it directly, add these entries to the corresponding tables in `~/.config/raymarch/config.toml`. The shortcuts are examples. You can keep the modifiers held for both W presses or release them after the first.
 
-Tentacle and Coral Snake rest a short distance from the pointer. Left or right click to make the tip or snout strike the click location and recoil.
+```toml
+[extensions.cursor]
+enabled = true
 
-The arm follows the pointer on each display. The tip moves first and the body bends behind it. After about 0.45 seconds the base starts gliding around the outside of the screen. Short moves settle sooner, while a trip halfway around the display takes about 15 seconds. Changing direction mid-glide steers the base without restarting the delay. A 10-point margin near equal distances prevents rapid edge switching. The loop leaves space for the pointer and opens during quick movements. The overlay requests the screen saver window level across Spaces. macOS controls protected system surfaces.
+[hotkeys.commands]
+"cursor:effects" = "shift+cmd+c"
+"cursor:effects/Octopus" = "alt+shift+o"
+"cursor:effects/Whip" = "alt+shift+w w"
+"cursor:effects/None" = "alt+shift+n"
+```
 
-To test edge transitions and render sample poses with a dot marking the cursor, run
+The URL scheme also works from the shell. Replace spaces in an effect name with hyphens. These commands start the app in the background if needed.
 
 ```sh
-swiftc Sources/Arm.swift Sources/Motion.swift Sources/Octopus.swift Sources/Flock.swift Sources/Whip.swift Sources/CandyCane.swift Tests/main.swift -o /tmp/tentacle-check
-/tmp/tentacle-check /tmp/gallery.png --gallery
-/tmp/tentacle-check /tmp/snake.png
-/tmp/tentacle-check /tmp/arms.png --tentacle
-/tmp/tentacle-check /tmp/octopus.png --octopus
-/tmp/tentacle-check /tmp/flock.png --flock
-/tmp/tentacle-check /tmp/whip.png --whip
-/tmp/tentacle-check /tmp/candy.png --candy
+open -g 'raymarch-cursor-fx://effects/Octopus'
+open -g 'raymarch-cursor-fx://effects/Candy-Cane'
+open -g 'raymarch-cursor-fx://effects/None'
 ```
+
+## Effects
+
+- **Tentacle** and **Coral Snake** glide around the display edge. Click either mouse button to make the tip or snout strike and recoil.
+- **Octopus** peeks over the screen edge. Up to eight arms explore independently. The closest two uncurl toward a click.
+- **Flock** sends cream and blue birds circling the pointer. They bank, roll and fly away at different speeds.
+- **Whip** snaps when you tap either mouse button. Hold for a second to charge the lash, then release to strike where the pointer lands. The gold highlight shows the charge.
+- **Candy Cane** follows from below. Click to swing the hook and scatter gold stars.
+
+**Hide After 10 Seconds of Inactivity** starts on. Moving the pointer brings the effect back. Whip leaves its handle visible while idle. **Hide** and **None** hide the entire effect.
+
+## Build and test
+
+Install the Xcode command line tools, then run `make run`. The app builds locally with Swift and the macOS frameworks.
+
+```sh
+make test
+.build/check .build/octopus.png --octopus
+.build/check .build/whip.png --whip
+```
+
+`make test` checks motion, click timing, edge transitions and effect URLs and renders the gallery. The renderer also accepts `--flock`, `--candy`, `--tentacle` and `--gallery`. Omit the flag for Coral Snake.
+
+`make artwork` regenerates the app icon and gallery from the Swift drawings. The swish and crack in `Resources/Whip.wav` are timed for contact 150 ms into the clip. `make package` builds a universal Apple silicon and Intel app, checks its signature and bundled assets, and writes a release ZIP under `.build/`. It prints the SHA-256 digest for the Homebrew cask.

@@ -1,5 +1,16 @@
 import AppKit
 
+for choice in Style.allCases.map(\.rawValue) + ["None"] {
+  let slug = choice.replacingOccurrences(of: " ", with: "-")
+  for scheme in ["raymarch-cursor-fx", "sylvan-tentacle"] {
+    precondition(EffectRequest.name(for: URL(string: "\(scheme)://effects/\(slug)")!) == choice)
+  }
+}
+for bad in ["https://effects/Whip", "raymarch-cursor-fx://other/None",
+            "raymarch-cursor-fx://effects/foo/Whip", "raymarch-cursor-fx://effects/Unknown"] {
+  precondition(EffectRequest.name(for: URL(string: bad)!) == nil)
+}
+
 // The last S-bend stays visible even at full reach, with a smooth join at both ends.
 for snake in [true, false] {
   for time in stride(from: 0.0, through: 6.0, by: 0.1) {
@@ -353,9 +364,9 @@ for frame in 0...68 {
 }
 let flock = CommandLine.arguments.contains("--flock")
 let gallery = CommandLine.arguments.contains("--gallery")
-let width = flock ? 740 : octopus ? 1260 : candy ? 800 : whip ? 1280 : 680
+let width = flock ? 740 : octopus ? 1260 : candy ? 800 : whip ? 1280 : gallery ? 1360 : 680
 let height = flock ? 520 : octopus ? 640 : candy ? 560
-  : gallery ? Style.allCases.count * 192 + 28 : whip ? 1200 : 790
+  : gallery ? (Style.allCases.count + 1) / 2 * 248 : whip ? 1200 : 790
 let g = CGContext(
   data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
   space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
@@ -402,8 +413,20 @@ if whip {
     gallery ? Array(repeating: 580.0, count: Style.allCases.count) : [580.0, 380, 110, 25]
   for (i, d) in lengths.enumerated() {
     g.saveGState()
-    let y = gallery ? Double(height - 110) - Double(i) * 192
-      : 688 - Double(i) * 195
+    if gallery {
+      g.translateBy(x: Double(i % 2) * 680, y: Double(height - (i / 2 + 1) * 248))
+      g.setFillColor(color([0xf5e6d6, 0xd9e8ea, 0xe0e8f7, 0xf5eede, 0xe7dbd1, 0xf6e1e5][i]))
+      g.fill(CGRect(x: 0, y: 0, width: 680, height: 248))
+      NSGraphicsContext.saveGraphicsState()
+      NSGraphicsContext.current = NSGraphicsContext(cgContext: g, flipped: false)
+      (Style.allCases[i].rawValue as NSString).draw(at: Point(x: 28, y: 195), withAttributes: [
+        .font: NSFont.systemFont(ofSize: 25, weight: .semibold),
+        .foregroundColor: NSColor(calibratedWhite: 0.15, alpha: 1)
+      ])
+      NSGraphicsContext.restoreGraphicsState()
+      g.clip(to: CGRect(x: 0, y: 0, width: 680, height: 192))
+    }
+    let y = gallery ? (Style.allCases[i] == .octopus ? 86.0 : 98.0) : 688 - Double(i) * 195
     g.translateBy(x: d, y: y)
     if gallery && Style.allCases[i] == .candyCane {
       g.translateBy(x: 380 - d, y: 66)
@@ -416,7 +439,7 @@ if whip {
     } else if gallery && Style.allCases[i] == .flock {
       g.translateBy(x: 340 - d, y: 0)
       g.clip(to: CGRect(x: -340, y: -90, width: 680, height: 180))
-      g.scaleBy(x: 0.48, y: 0.48)
+      g.scaleBy(x: 0.68, y: 0.68)
       g.translateBy(x: -scene.tip.x, y: -scene.tip.y)
       flockPose(at: 3.5).draw(g)
       g.translateBy(x: scene.tip.x, y: scene.tip.y)
