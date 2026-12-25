@@ -140,6 +140,7 @@ final class App: NSObject, NSApplicationDelegate {
   var item: NSStatusItem!
   var visible = !UserDefaults.standard.bool(forKey: "CursorEffectsDisabled")
   var style = Style(rawValue: UserDefaults.standard.string(forKey: "CursorStyle") ?? "") ?? .coral
+  var selected: String { visible ? style.rawValue : "None" }
   let idleKey = "HideWhenIdle"
   var hideWhenIdle: Bool { UserDefaults.standard.bool(forKey: idleKey) }
   func applicationDidFinishLaunching(_ notification: Notification) {
@@ -178,11 +179,15 @@ final class App: NSObject, NSApplicationDelegate {
     refresh()
   }
   func application(_ application: NSApplication, open urls: [URL]) {
-    guard let url = urls.last, let effect = EffectRequest.name(for: url) else { return }
-    select(effect)
+    // A cold launch has no visible effect yet, even if it saved this style on quit.
+    var current = item == nil ? nil : selected
+    for url in urls {
+      guard let effect = EffectRequest.name(for: url, current: current) else { continue }
+      select(effect)
+      current = selected
+    }
   }
   func updateMenu() {
-    let selected = visible ? style.rawValue : "None"
     UserDefaults.standard.set(selected, forKey: "SelectedEffect")
     let icon =
       switch style {

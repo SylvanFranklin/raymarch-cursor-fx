@@ -23,7 +23,9 @@ Upgrading from Tentacle? Quit the old app first. Cursor FX imports your last sty
 
 Cursor FX is an optional companion. In `raymarch:extensions`, turn on **cursor**, then run **cursor:effects**. Type to filter, press Return to choose, or press **⌘H** on a row to record a global shortcut. A checkmark follows the current selection, including None.
 
-To configure it directly, add these entries to the corresponding tables in `~/.config/raymarch/config.toml`. The shortcuts are examples. You can keep the modifiers held for both W presses or release them after the first.
+An effect shortcut toggles that effect. Press ⌥⇧W once for Whip and again to turn it off. Pressing ⌥⇧O while Whip is on switches directly to Octopus. Choosing the current effect in the menu keeps it on. **None** always turns effects off.
+
+To use these shortcuts, add the entries to the corresponding tables in `~/.config/raymarch/config.toml`.
 
 ```toml
 [extensions.cursor]
@@ -32,7 +34,7 @@ enabled = true
 [hotkeys.commands]
 "cursor:effects" = "shift+cmd+c"
 "cursor:effects/Octopus" = "alt+shift+o"
-"cursor:effects/Whip" = "alt+shift+w w"
+"cursor:effects/Whip" = "alt+shift+w"
 "cursor:effects/None" = "alt+shift+n"
 ```
 
@@ -40,6 +42,7 @@ The URL scheme also works from the shell. Replace spaces in an effect name with 
 
 ```sh
 open -g 'raymarch-cursor-fx://effects/Octopus'
+open -g 'raymarch-cursor-fx://effects/Whip?toggle=1'
 open -g 'raymarch-cursor-fx://effects/Candy-Cane'
 open -g 'raymarch-cursor-fx://effects/None'
 ```

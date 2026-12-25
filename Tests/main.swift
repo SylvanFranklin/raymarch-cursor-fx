@@ -3,7 +3,15 @@ import AppKit
 for choice in Style.allCases.map(\.rawValue) + ["None"] {
   let slug = choice.replacingOccurrences(of: " ", with: "-")
   for scheme in ["raymarch-cursor-fx", "sylvan-tentacle"] {
-    precondition(EffectRequest.name(for: URL(string: "\(scheme)://effects/\(slug)")!) == choice)
+    let pick = URL(string: "\(scheme)://effects/\(slug)")!
+    precondition(EffectRequest.name(for: pick) == choice)
+    precondition(EffectRequest.name(for: pick, current: choice) == choice)
+  }
+  let shortcut = URL(string: "raymarch-cursor-fx://effects/\(slug)?toggle=1")!
+  precondition(EffectRequest.name(for: shortcut) == choice)
+  for previous in Style.allCases.map(\.rawValue) + ["None"] {
+    let expected = previous == choice ? "None" : choice
+    precondition(EffectRequest.name(for: shortcut, current: previous) == expected)
   }
 }
 for bad in ["https://effects/Whip", "raymarch-cursor-fx://other/None",
