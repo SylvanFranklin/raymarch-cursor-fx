@@ -5,8 +5,10 @@ final class Canvas: NSView {
   var style = Style.tentacle
   var motion = Motion(size: .zero)
   private var octopus: Octopus?
-  var pendingClick: Point?
+  private var pendingClick: (point: Point, power: Double)?
   private var smack: Smack?
+  private var hold: WhipHold?
+  private var strikePower = 0.0
   private var whip: Whip?
   private var cane: CandyCane?
   var crack: AVAudioPlayer?
@@ -14,16 +16,35 @@ final class Canvas: NSView {
   var crackLead = 0.15
   private var flock = Flock()
   var lastTime = 0.0
+
+  func mouseButton(_ button: Int, down: Bool, point: Point?, time: Double) {
+    guard style == .whip else {
+      if down, let point { pendingClick = (point, 0) }
+      return
+    }
+    if down {
+      guard hold == nil || hold?.button == button else { return }
+      hold = WhipHold(button: button, start: time)
+    } else if let hold, hold.button == button {
+      self.hold = nil
+      if let point { pendingClick = (point, hold.power(at: time)) }
+    }
+  }
+
   @objc func tick(_ link: CADisplayLink) {
     guard let window else { return }
-    let now = link.targetTimestamp
-    let dt = min(0.05, max(0, now - lastTime))
-    lastTime = now
     let mouse = NSEvent.mouseLocation
     let target = window.frame.contains(mouse) ? mouse - window.frame.origin : nil
+    advance(now: link.targetTimestamp, target: target)
+  }
+
+  func advance(now: Double, target: Point?) {
+    let dt = min(0.05, max(0, now - lastTime))
+    lastTime = now
     let old = armArea
     let previousAmount = motion.extensionAmount
-    motion.update(target: target, now: now, dt: dt, clicked: pendingClick != nil)
+    let holding = target != nil ? hold : nil
+    motion.update(target: target, now: now, dt: dt, clicked: pendingClick != nil || holding != nil)
     if style == .flock {
       flock.regions.forEach { setNeedsDisplay($0) }
       let retreating = motion.extensionAmount == 0 || motion.extensionAmount < previousAmount
@@ -33,15 +54,17 @@ final class Canvas: NSView {
     }
     if let pendingClick {
       self.pendingClick = nil
+      strikePower = pendingClick.power
       if let crack {
         crack.stop()
         crack.currentTime = crackStart
+        crack.volume = crackStart == 0 ? Float(0.85 + 0.15 * strikePower) : 1
         crack.prepareToPlay()
         // Start the swish early so the loudest transient lands on the contact frame.
         let delay = max(0, now - CACurrentMediaTime() + Smack.contact - crackLead)
         crack.play(atTime: crack.deviceCurrentTime + delay)
       }
-      smack = Smack(point: pendingClick, start: now)
+      smack = Smack(point: pendingClick.point, start: now)
     }
     if let smack, now - smack.start >= Smack.duration || target == nil {
       self.smack = nil
@@ -58,8 +81,18 @@ final class Canvas: NSView {
       return
     }
     if style == .whip {
+      let charging = holding?.power(at: now) ?? 0
+      if let holding {
+        motion.extensionAmount = max(motion.extensionAmount, clamp((now - holding.start) / 0.36))
+        if charging > 0 { smack = nil }
+      }
+      if smack != nil { motion.extensionAmount = max(motion.extensionAmount, strikePower) }
+      // Retraction leaves the grip parked on the active display. A static
+      // handle needs no redraw until the pointer moves or changes displays.
+      let show = target != nil || motion.extensionAmount > 0
+      if previousAmount == 0 && motion.extensionAmount == 0 && show == (whip != nil) { return }
       if let whip { setNeedsDisplay(whip.bounds) }
-      whip = motion.extensionAmount > 0 ? Whip(motion, time: now, smack: smack) : nil
+      whip = show ? Whip(motion, time: now, smack: smack, power: smack == nil ? charging : strikePower) : nil
       if let whip { setNeedsDisplay(whip.bounds) }
       return
     }
@@ -80,9 +113,9 @@ final class Canvas: NSView {
     guard let g = NSGraphicsContext.current?.cgContext else { return }
     g.clear(rect)
     if style == .flock { return flock.draw(g) }
+    if let whip { return whip.draw(g) }
     guard motion.extensionAmount > 0 else { return }
     if let cane { return cane.draw(g) }
-    if let whip { return whip.draw(g) }
     if let octopus { return octopus.draw(g) }
     let phase = smack?.phase(at: lastTime) ?? .init()
     let click = smack?.point ?? motion.center
@@ -219,15 +252,22 @@ final class App: NSObject, NSApplicationDelegate {
     }
     guard visible else { return }
     if style != .flock {
-      clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown])
+      var mask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown]
+      if style == .whip { mask.formUnion([.leftMouseUp, .rightMouseUp]) }
+      clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: mask)
       {
         [weak self] event in
+        guard let self else { return }
         let point =
           event.window?.convertPoint(toScreen: event.locationInWindow) ?? event.locationInWindow
-        guard let window = self?.overlays.first(where: { $0.0.frame.contains(point) })?.0,
-          let canvas = window.contentView as? Canvas
-        else { return }
-        canvas.pendingClick = point - window.frame.origin
+        let down = event.type == .leftMouseDown || event.type == .rightMouseDown
+        // A drag can cross displays. Track its duration everywhere, but only
+        // strike on the display containing the release.
+        for (window, _) in overlays {
+          let local = window.frame.contains(point) ? point - window.frame.origin : nil
+          (window.contentView as? Canvas)?.mouseButton(
+            event.buttonNumber, down: down, point: local, time: event.timestamp)
+        }
       }
     }
     for screen in NSScreen.screens {
@@ -251,7 +291,6 @@ final class App: NSObject, NSApplicationDelegate {
           canvas.crackLead = 0.025
         }
         canvas.crack = try? AVAudioPlayer(contentsOf: url)
-        canvas.crack?.volume = recording == nil ? 1 : 0.85
         canvas.crack?.prepareToPlay()
       }
       canvas.motion.size = screen.frame.size

@@ -2,7 +2,7 @@
 
 Click-through cursor effects for macOS 14 or later. Run `./build.sh` with the Xcode command line tools installed, then `open Tentacle.app`. Use the menu bar to select an effect, hide, show, or quit. Coral Snake is the initial style. Each Mac remembers your choice. Launching the app leaves login items unchanged.
 
-**Hide After 10 Seconds of Inactivity** is on by default for all effects. Each Mac remembers its own setting. When the pointer stops moving for ten seconds, the overlay retreats. Moving the pointer brings back the selected effect. Tentacle, Octopus, Coral Snake, Whip, and Candy Cane take 0.95 seconds to retreat and 1.65 seconds to enter on launch or after a full retreat. Birds fly at their own speeds. Manual Hide keeps the effect offscreen until you show it again.
+**Hide After 10 Seconds of Inactivity** is on by default. Each Mac remembers its own setting. After ten seconds of inactivity the effect retreats, leaving Whip's handle visible if Whip is selected. Moving the pointer brings the effect back. Tentacle, Octopus, Coral Snake, Whip's lash, and Candy Cane take 0.95 seconds to retreat and 1.65 seconds to enter on launch or after a full retreat. Birds fly at their own speeds. Manual Hide keeps the entire effect offscreen until you show it again.
 
 Search **cursor:effects** in Raymarch, then filter or select Tentacle, Octopus, Flock, Coral Snake, Whip, Candy Cane, or None. A checkmark marks the current selection, including None when the overlay is disabled. Reopening the app directly toggles visibility.
 
@@ -19,7 +19,9 @@ Octopus bobs above the screen edge. Between one and eight arms emerge nearby. Up
 
 Candy Cane rises from the bottom of the display. Its base follows the pointer horizontally, even when the pointer moves into a top corner. Left or right click to swing the chunky peppermint hook and send a few gold stars flying. The effect is silent.
 
-Whip has a black braided handle and a tapered leather lash. A left or right click swings the handle back, sends a broad loop down the lash, then snaps the tip to the click and follows through. The click still reaches the app underneath. The bundled swish and crack play together. To replace the sound, put the sharpest part of the crack 150 ms into `Resources/Whip.wav` and rebuild. Without that file, the app uses the closing snap of the macOS screen capture sound.
+Whip keeps its black braided handle near the lower left of the active display, entirely within the bottom third. Tap either mouse button for a quick snap. Hold to draw the lash into a loop. A gold highlight reaches the tip at full power after one second. Release to strike the pointer's location. At full power the louder crack carries the lash across 80% of the display's width, or 80% of its height in portrait. The click or drag still reaches the app underneath.
+
+The bundled swish and crack play together. To replace the sound, put the sharpest part of the crack 150 ms into `Resources/Whip.wav` and rebuild. Without that file, the app uses the closing snap of the macOS screen capture sound.
 
 Tentacle and Coral Snake rest a short distance from the pointer. Left or right click to make the tip or snout strike the click location and recoil.
 
