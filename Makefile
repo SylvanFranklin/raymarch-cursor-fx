@@ -51,4 +51,9 @@ artwork: test
 
 package: test
 	CURSOR_FX_CORE= UNIVERSAL=1 ./build.sh
-	Tools/package.sh "$(APP)" "$(ZIP)" $(SOURCES) $(TESTS)
+	cmp Resources/Whip.wav "$(APP)/Contents/Resources/Whip.wav"
+	cmp Resources/AppIcon.icns "$(APP)/Contents/Resources/AppIcon.icns"
+	rm -f "$(ZIP)"
+	ditto -c -k --keepParent "$(APP)" "$(ZIP)"
+	Tools/verify-package.sh "$(APP)" "$(ZIP)" $(SOURCES) $(TESTS)
+	shasum -a 256 "$(ZIP)"
