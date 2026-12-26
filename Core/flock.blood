@@ -148,6 +148,9 @@ priv fn Bird.bank_into_turn(mut b: Bird, cfg: FlockConfig, phase: f64, time: f64
 pub fn Flock.update(mut f: Flock, cfg: FlockConfig, target: Target, size: Size, time: f64, dt: f64) {
     f.observe(target, time, size, cfg)
     let count = std.num.min(cfg.count, f.birds.len())
+    // The seven-bird cursor visits every third orbital slot. If the size
+    // is a multiple of three that stride would stack birds on one course.
+    let stride = if count % 3 == 0 { 1.0 } else { 3.0 }
     for i in 0..f.birds.len() {
         let k = i.to_f64()
         let active = target.present && i < count && (cfg.cycle <= 0.0 ||
@@ -156,7 +159,7 @@ pub fn Flock.update(mut f: Flock, cfg: FlockConfig, target: Target, size: Size, 
         if !active && !b.active { continue }
         let focus = f.focus(time - (cfg.delay + cfg.delay_step * k))
         let phase = std.f64.TAU * k / count.to_f64().max(1.0)
-        let angle = time * cfg.orbit_rate + phase * 3.0 + 0.19 * (time * 1.47 + k).sin()
+        let angle = time * cfg.orbit_rate + phase * stride + 0.19 * (time * 1.47 + k).sin()
         let radial = Point.unit(angle)
         if !b.active {
             b = Bird { id: i, active: true, center: arrival(focus, radial, size, cfg.arrival_margin) }
@@ -175,5 +178,13 @@ pub fn Flock.update(mut f: Flock, cfg: FlockConfig, target: Target, size: Size, 
             b.bank_into_turn(cfg, phase, time, dt)
         }
         f.birds[i] = b
+    }
+}
+
+/// Visit active birds in stable slot order. A painter can call bird.pose()
+/// here, while a host using different artwork only needs the flight state.
+pub fn Flock.for_each(f: Flock, visit: Bird -> () from { visit }) {
+    for bird in f.birds {
+        if bird.active { visit(bird) }
     }
 }

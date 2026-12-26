@@ -38,9 +38,7 @@ test "idle follows wall time, clicks wake the arm and integration is bounded" {
 }
 
 test "a dragged hold charges across displays, ignores other buttons, strikes once" {
-    let a = Scene {}
-    a.pose.style = .Whip
-    a.pose.motion.size = Size { width: 1440.0, height: 900.0 }
+    let a = Scene.new(.Whip, Size { width: 1440.0, height: 900.0 })
     let b = a
     let p = Target.at(point(350.0, 220.0))
     let outside = Target {}
@@ -70,4 +68,18 @@ test "parked grip is static until its pointer leaves" {
     assert s.visible && s.pose.motion.amount == 0.0
     assert !s.advance(14.0, p).redraw
     assert s.advance(15.0, Target {}).redraw && !s.visible
+}
+
+test "perimeter ties and seams wrap in both directions" {
+    let path = Perimeter.new(Size { width: 1200.0, height: 900.0 })
+    let half = path.length / 2.0
+    assert path.delta(0.0, half) == half
+    assert path.delta(half, 0.0) == -half
+    assert path.delta(0.0, half + 0.001) < 0.0
+    assert path.delta(0.0, half - 0.001) > 0.0
+    assert path.delta(path.length - 3.0, 4.0) == 7.0
+    assert path.delta(4.0, path.length - 3.0) == -7.0
+    let simple = Perimeter { size: Size {}, length: 1024.0 }
+    assert simple.delta(0.0, 1536.0) == -512.0
+    assert simple.delta(0.0, -1536.0) == 512.0
 }

@@ -61,11 +61,9 @@ pub fn flock_update(mut f: Flock, cfg: FlockConfig, target: Target, size: Size, 
 @export("cfx_v1_flock_sample")
 pub fn flock_sample(f: Flock, mut out: [BirdPose]) -> u64 {
     let count: u64 = 0
-    for b in f.birds {
-        if b.active {
-            if count < out.len() { out[count] = b.pose() }
-            count += 1
-        }
+    f.for_each { b =>
+        if count < out.len() { out[count] = b.pose() }
+        count += 1
     }
     count
 }

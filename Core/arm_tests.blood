@@ -1,24 +1,23 @@
 namespace cfx
 
-test "snout and tentacle reach the click through short and long bends" {
-    let lengths: [f64; 6] = [16.0, 55.0, 110.0, 160.0, 380.0, 900.0]
+test "snout and tentacle reach the click through short and long bends" (seed: u64) {
+    let lengths: [f64; 8] = [16.0, 55.0, 110.0, 160.0, 380.0, 900.0, 1.0, 256.0]
+    let reach = lengths[seed % lengths.len()]
     let hit = Smack { target: Target.at(Point {}), start: 8.0 }
     let spine: Vec<Section> = []
     for snake in [false, true] {
-        for reach in lengths {
-            for frame in 0..=68 {
-                let time = hit.start + frame.to_f64() / 100.0
-                let arm = Arm { reach, time, speed: 0.5, bend: 32.0, snake, phase: hit.phase(time, 0.0, 1.0) }
-                arm.spine(mut spine)
-                for s in spine {
-                    assert s.tangent.length().is_finite()
-                    if frame == 0 { assert s.center.length() > 45.0 }
-                }
-                if frame == 18 {
-                    let tip = spine[spine.len() - 1]
-                    let contact = tip.center.add(tip.tangent.scale(if snake { 24.0 } else { 0.0 }))
-                    assert contact.length() < 0.001
-                }
+        for frame in 0..=68 {
+            let time = hit.start + frame.to_f64() / 100.0
+            let arm = Arm { reach, time, speed: 0.5, bend: 32.0, snake, phase: hit.phase(time, 0.0, 1.0) }
+            arm.spine(mut spine)
+            for s in spine {
+                assert s.tangent.length().is_finite()
+                if frame == 0 { assert s.center.length() > 45.0 }
+            }
+            if frame == 18 {
+                let tip = spine[spine.len() - 1]
+                let contact = tip.center.add(tip.tangent.scale(if snake { 24.0 } else { 0.0 }))
+                assert contact.length() < 0.001
             }
         }
     }

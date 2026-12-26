@@ -62,6 +62,10 @@ pub struct Scene {
     pub pending_power: f64 = 0.0
 }
 
+pub fn Scene.new(style: Style, size: Size) -> Scene {
+    Scene { pose: Pose { style, motion: Motion { size, bottom_only: style == .CandyCane } } }
+}
+
 pub fn Scene.mouse(mut scene: Scene, button: i32, down: bool, target: Target, time: f64) {
     if scene.pose.style == .Flock { return }
     if scene.pose.style != .Whip {

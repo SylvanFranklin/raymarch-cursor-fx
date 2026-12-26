@@ -50,8 +50,14 @@ pub fn Perimeter.position(path: Perimeter, p: Point, edge: Edge) -> f64 {
 
 // IEEE remainder, including ties to even on a jump exactly halfway round.
 pub fn Perimeter.delta(path: Perimeter, start: f64, end: f64) -> f64 {
-    let d = end - start
-    d - (d / path.length).round_ties_even() * path.length
+    // Reduce by two turns to preserve parity without rounding a potentially
+    // large quotient. Only subtract nearby values at each half-turn.
+    let d = (end - start) % (2.0 * path.length)
+    let half = path.length / 2.0
+    if d.abs() <= half { return d }
+    let rest = d.abs() - path.length
+    if rest >= half { rest -= path.length }
+    if d < 0.0 { -rest } else { rest }
 }
 
 pub fn Perimeter.at(path: Perimeter, position: f64) -> Point {
