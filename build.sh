@@ -7,7 +7,18 @@ app="$bundle/Contents"
 exe="raymarch-cursor-fx"
 version=$(cat VERSION)
 core=libCursorFX.dylib
+# On a Mac without a native Blood compiler, accept a matched header and
+# library built from the same revision on an Apple silicon build host.
+if [ -n "${CURSOR_FX_CORE:-}" ]; then
+  dir=$CURSOR_FX_CORE
+else
+  target=$(uname -m)
+  if [ "${UNIVERSAL:-0}" = 1 ]; then target=universal; fi
+  Tools/core.sh "$target"
+  dir=".build/blood/$target"
+fi
 mkdir -p "$app/MacOS" "$app/Resources" "$app/Frameworks" .build
+cp "$dir/$core" "$app/Frameworks/$core"
 cp Resources/Whip.wav Resources/AppIcon.icns "$app/Resources/"
 cat > "$app/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -32,13 +43,11 @@ cat > "$app/Info.plist" <<PLIST
 </dict></plist>
 PLIST
 build_arch() {
-  Tools/compile.sh "$1" '@executable_path/../Frameworks' -O Sources/*.swift -o ".build/$exe-$1"
+  Tools/compile.sh "$1" "$dir" '@executable_path/../Frameworks' -O Sources/*.swift -o ".build/$exe-$1"
 }
 if [ "${UNIVERSAL:-0}" = 1 ]; then
   build_arch arm64
   build_arch x86_64
-  cmp .build/blood/arm64/CursorFX.h .build/blood/x86_64/CursorFX.h
-  lipo -create ".build/blood/arm64/$core" ".build/blood/x86_64/$core" -output "$app/Frameworks/$core"
   lipo -create ".build/$exe-arm64" ".build/$exe-x86_64" -output "$app/MacOS/$exe"
   for arch in arm64 x86_64; do
     lipo "$app/MacOS/$exe" -verify_arch "$arch"
@@ -46,7 +55,6 @@ if [ "${UNIVERSAL:-0}" = 1 ]; then
   done
 else
   build_arch "$(uname -m)"
-  cp ".build/blood/$(uname -m)/$core" "$app/Frameworks/$core"
   cp ".build/$exe-$(uname -m)" "$app/MacOS/$exe"
 fi
 codesign --force --sign "${SIGN_IDENTITY:--}" "$app/Frameworks/$core"
