@@ -14,7 +14,7 @@ pub fn Perimeter.entry(path: Perimeter, position: f64) -> Entry {
     Entry { edge: path.at(position).add(inward.scale(RADIUS)), inward }
 }
 
-@repr(C) @derive(Copy)
+@repr(C)
 pub struct Limb {
     pub spine: Span = Span {}
     pub outline: Span = Span {}
@@ -23,14 +23,16 @@ pub struct Limb {
     pub bounds: Rect = Rect {}
 }
 
-@repr(C) @derive(Copy)
+@repr(C)
 pub struct Octopus {
     pub head: Point = Point {}
     pub angle: f64 = 0.0
     pub peek: f64 = 0.0
     pub followers: u64 = 0
     pub count: u64 = 0
-    pub limbs: [Limb; 8] = [Limb {}; 8]
+    pub limbs: [Limb; 8] = [
+        Limb {}, Limb {}, Limb {}, Limb {}, Limb {}, Limb {}, Limb {}, Limb {},
+    ]
 }
 
 @derive(Copy)
@@ -72,7 +74,6 @@ priv fn wander(entry: Entry, motion: Motion, phase: f64, scale: f64) -> Curl {
 
 priv const CURL_STEPS: u64 = 32
 
-@derive(Copy)
 priv struct Tentacle {
     root: Point
     inward: Point

@@ -7,7 +7,7 @@ pub struct Quadratic {
     pub end: Point = Point {}
 }
 
-@repr(C) @derive(Copy)
+@repr(C)
 pub struct Wing {
     pub shoulder: Point
     pub wrist: Point
@@ -63,7 +63,7 @@ priv fn wing(side: f64, beat: f64, bank: f64, tuck_amount: f64) -> Wing {
     out
 }
 
-@repr(C) @derive(Copy)
+@repr(C)
 pub struct BirdPose {
     pub bird: Bird
     pub bounds: Rect
@@ -87,7 +87,7 @@ pub fn Bird.pose(b: Bird) -> BirdPose {
     let axis = 226.0 - 188.0 * slope
     let near_side = if depth > 0.0 { -1.0 } else { 1.0 }
     BirdPose {
-        bird: b
+        bird: b.clone()
         bounds: b.bounds()
         scale_y: b.scale * (1.0 - 0.36 * dive)
         span

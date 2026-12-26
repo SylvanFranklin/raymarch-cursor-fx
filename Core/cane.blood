@@ -1,6 +1,6 @@
 namespace cfx
 
-@repr(C) @derive(Copy)
+@repr(C)
 pub struct Cane {
     pub tip: Point = Point {}
     pub angle: f64 = 0.0

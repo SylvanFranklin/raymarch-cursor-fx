@@ -2,7 +2,7 @@ namespace cfx
 
 /// Cursor defaults. A host can use a stationary focus, vary the formation and
 /// beat, disable cycling, and send an absent target to fly everyone out.
-@repr(C) @derive(Copy)
+@repr(C)
 pub struct FlockConfig {
     pub count: u64 = 7
     pub cycle: f64 = 16.0
@@ -23,7 +23,7 @@ pub struct FlockConfig {
     pub beat_rate: f64 = 1.0
 }
 
-@repr(C) @derive(Copy)
+@repr(C)
 pub struct Bird {
     pub id: u64 = 0
     pub active: bool = false
@@ -51,9 +51,12 @@ pub struct Sample {
 
 /// Value state, including a bounded ring of delayed target samples. Each bird
 /// keeps its slot through a departure, even if the target reappears mid-flight.
-@repr(C) @derive(Copy)
+@repr(C)
 pub struct Flock {
-    pub birds: [Bird; 16] = [Bird {}; 16]
+    pub birds: [Bird; 16] = [
+        Bird {}, Bird {}, Bird {}, Bird {}, Bird {}, Bird {}, Bird {}, Bird {},
+        Bird {}, Bird {}, Bird {}, Bird {}, Bird {}, Bird {}, Bird {}, Bird {},
+    ]
     pub history: [Sample; 256] = [Sample {}; 256]
     pub first: u64 = 0
     pub samples: u64 = 0
@@ -155,29 +158,34 @@ pub fn Flock.update(mut f: Flock, cfg: FlockConfig, target: Target, size: Size, 
         let k = i.to_f64()
         let active = target.present && i < count && (cfg.cycle <= 0.0 ||
             (time + k * cfg.stagger) % cfg.cycle < cfg.duration + cfg.duration_variation * (k * 2.4).cos())
-        let b = f.birds[i]
-        if !active && !b.active { continue }
+        if !active && !f.birds[i].active { continue }
         let focus = f.focus(time - (cfg.delay + cfg.delay_step * k))
         let phase = std.f64.TAU * k / count.to_f64().max(1.0)
         let angle = time * cfg.orbit_rate + phase * stride + 0.19 * (time * 1.47 + k).sin()
         let radial = Point.unit(angle)
-        if !b.active {
-            b = Bird { id: i, active: true, center: arrival(focus, radial, size, cfg.arrival_margin) }
+        if !f.birds[i].active {
+            f.birds[i] = Bird { id: i, active: true, center: arrival(focus, radial, size, cfg.arrival_margin) }
         }
-        let cruise = cfg.cruise + cfg.cruise_step * k
-        let desired = if active && !b.departing {
-            b.pursue(cfg, focus, radial, time, cruise)
-        } else {
-            b.depart(radial, size, dt, cruise)
-        }
-        b.velocity = b.velocity.lerp(desired, 1.0 - (-dt * 5.5).exp())
-        b.center = b.center.add(b.velocity.scale(dt))
-        if b.departing && !b.bounds().intersects(size) {
-            b.active = false
-        } else {
-            b.bank_into_turn(cfg, phase, time, dt)
-        }
-        f.birds[i] = b
+        f.birds[i].fly(cfg, size, time, dt, active, phase, focus, radial)
+    }
+}
+
+priv fn Bird.fly(
+    mut b: Bird, cfg: FlockConfig, size: Size, time: f64, dt: f64, active: bool,
+    phase: f64, focus: Point, radial: Point,
+) {
+    let cruise = cfg.cruise + cfg.cruise_step * b.id.to_f64()
+    let desired = if active && !b.departing {
+        b.pursue(cfg, focus, radial, time, cruise)
+    } else {
+        b.depart(radial, size, dt, cruise)
+    }
+    b.velocity = b.velocity.lerp(desired, 1.0 - (-dt * 5.5).exp())
+    b.center = b.center.add(b.velocity.scale(dt))
+    if b.departing && !b.bounds().intersects(size) {
+        b.active = false
+    } else {
+        b.bank_into_turn(cfg, phase, time, dt)
     }
 }
 

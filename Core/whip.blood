@@ -1,6 +1,6 @@
 namespace cfx
 
-@repr(C) @derive(Copy)
+@repr(C)
 pub struct Whip {
     pub bounds: Rect = Rect {}
     pub scale: f64 = 1.0
@@ -25,7 +25,6 @@ priv fn swing(age: f64, arc: f64, lag: f64) -> f64 {
 
 // When charged, gather the leather into a loop overhead. The wrist drives
 // out first, then successive parts unwind toward the release point.
-@derive(Copy)
 priv struct Coil {
     size: Size
     collar: Point

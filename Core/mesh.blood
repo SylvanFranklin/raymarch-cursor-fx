@@ -74,7 +74,7 @@ pub struct Line {
     pub end: Point = Point {}
 }
 
-@repr(C) @derive(Copy)
+@repr(C)
 pub struct Impact {
     pub point: Point = Point {}
     pub progress: f64 = -1.0

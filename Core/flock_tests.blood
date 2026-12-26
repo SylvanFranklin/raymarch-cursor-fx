@@ -11,7 +11,7 @@ test "flock steers, banks, rolls and exits without teleporting" {
         for i in 0..=(24.0 * hz).to_u64() {
             let t = i.to_f64() * dt
             let focus = if t < 18.0 { Target.at(point(630.0, 292.0)) } else { Target {} }
-            let old = flock.birds
+            let old = flock.birds.clone()
             flock.update(FlockConfig {}, focus, size, t, dt)
             for j in 0..7 {
                 let b = flock.birds[j]

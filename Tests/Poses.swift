@@ -54,13 +54,14 @@ extension Motion {
 
   mutating func step(target: Point?, dt: Double) {
     var target = cfx_Target(target)
-    cfx_v1_track(&value, &target, 0, dt, false, false)
+    cfx_v1_track(&value, &target, 0, dt, cfx_Activity(cfx_Activity_Step))
     precondition(coreSucceeded())
   }
 
   mutating func update(target: Point?, now: Double, dt: Double, clicked: Bool = false) {
     var target = cfx_Target(target)
-    cfx_v1_track(&value, &target, now, dt, true, clicked)
+    let activity = clicked ? cfx_Activity_Click : cfx_Activity_Pointer
+    cfx_v1_track(&value, &target, now, dt, cfx_Activity(activity))
     precondition(coreSucceeded())
   }
 }

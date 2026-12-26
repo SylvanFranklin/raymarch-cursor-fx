@@ -39,7 +39,7 @@ test "idle follows wall time, clicks wake the arm and integration is bounded" {
 
 test "a dragged hold charges across displays, ignores other buttons, strikes once" {
     let a = Scene.new(.Whip, Size { width: 1440.0, height: 900.0 })
-    let b = a
+    let b = a.clone()
     let p = Target.at(point(350.0, 220.0))
     let outside = Target {}
     a.mouse(1, true, p, 1.0)

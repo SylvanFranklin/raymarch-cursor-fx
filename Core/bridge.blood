@@ -2,7 +2,7 @@ namespace cfx
 
 // This is the sole C boundary. Blood generates the C declarations and their
 // layout assertions. The caller owns all state and storage between calls.
-@repr(C) @derive(Copy)
+@repr(C)
 pub struct Defaults {
     pub contact: f64 = CONTACT
     pub duration: f64 = DURATION
@@ -27,12 +27,15 @@ pub fn advance(mut scene: Scene, now: f64, target: Target, mut events: Events) {
     events = scene.advance(now, target)
 }
 
+@repr(C, u32) @derive(Copy)
+pub enum Activity { Step, Pointer, Click }
+
 @export("cfx_v1_track")
-pub fn track(mut motion: Motion, target: Target, now: f64, dt: f64, observe_idle: bool, clicked: bool) {
-    if observe_idle {
-        motion.update(target, now, dt, clicked)
-    } else {
-        motion.step(target, dt)
+pub fn track(mut motion: Motion, target: Target, now: f64, dt: f64, activity: Activity) {
+    match activity {
+        .Step => motion.step(target, dt)
+        .Pointer => motion.update(target, now, dt, false)
+        .Click => motion.update(target, now, dt, true)
     }
 }
 

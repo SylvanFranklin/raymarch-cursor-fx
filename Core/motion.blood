@@ -100,7 +100,7 @@ priv fn Target.same(a: Target, b: Target) -> bool {
     a.present == b.present && (!a.present || (a.point.x == b.point.x && a.point.y == b.point.y))
 }
 
-@repr(C) @derive(Copy)
+@repr(C)
 pub struct Motion {
     pub size: Size = Size {}
     pub bottom_only: bool = false

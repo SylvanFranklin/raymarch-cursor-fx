@@ -31,6 +31,7 @@ pub fn Glitch.frame(g: Glitch, time: f64) -> i32 {
     ((time - g.start) * 36.0).to_i32()
 }
 
+@derive(Copy)
 priv struct Noise {
     seed: u64
 }
@@ -46,7 +47,6 @@ priv fn Noise.next(mut noise: Noise) -> f64 {
     (noise.seed >> 32).to_f64() / 4294967296.0
 }
 
-@derive(Copy)
 priv struct Raster {
     size: Size
     center: Point

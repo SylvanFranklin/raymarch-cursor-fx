@@ -2,7 +2,7 @@ namespace cfx
 
 /// Projection from a simulated scene to a drawing. A still renderer may also
 /// supply a local Arm, or a cane root/target pair, directly.
-@repr(C) @derive(Copy)
+@repr(C)
 pub struct Layout {
     pub pose: Pose = Pose {}
     pub root: Point = Point {}
@@ -14,7 +14,7 @@ pub struct Layout {
 
 pub fn Pose.layout(pose: Pose) -> Layout {
     let m = pose.motion
-    let out = Layout { pose }
+    let out = Layout { pose: pose.clone() }
     if pose.style == .CandyCane {
         out.root = Perimeter.new(m.size).at(m.position)
         out.target = cane_target(m, out.root)
@@ -46,7 +46,7 @@ pub struct Counts {
     pub patches: u64 = 0
 }
 
-@repr(C) @derive(Copy)
+@repr(C)
 pub struct Frame {
     pub counts: Counts = Counts {}
     pub tip: Tip = Tip {}
@@ -78,12 +78,12 @@ pub fn Layout.sample(layout: Layout, mut mesh: Mesh) -> Frame {
         }
         .Octopus => {
             let body = octopus(pose.motion, time, hit, mut mesh)
-            out.octopus = body
             out.include(Rect.at(body.head).padded(180.0))
             if out.impact.progress >= 0.0 && out.impact.progress <= 1.0 {
                 out.include(Rect.at(out.impact.point).padded(36.0))
             }
             for i in 0..body.count { out.include(body.limbs[i].bounds) }
+            out.octopus = body
         }
         .Whip => {
             out.whip = whip(pose, mut mesh)

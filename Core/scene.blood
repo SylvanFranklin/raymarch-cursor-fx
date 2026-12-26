@@ -40,7 +40,7 @@ pub fn charge(start: f64, time: f64) -> f64 {
 }
 
 /// A pose may be sampled repeatedly without advancing the simulation.
-@repr(C) @derive(Copy)
+@repr(C)
 pub struct Pose {
     pub style: Style = .Tentacle
     pub motion: Motion = Motion {}
@@ -51,7 +51,7 @@ pub struct Pose {
 
 /// One scene per display. The host supplies display-local targets and a
 /// monotonic clock. Buttons may arrive between frames or on another display.
-@repr(C) @derive(Copy)
+@repr(C)
 pub struct Scene {
     pub pose: Pose = Pose {}
     pub visible: bool = false
