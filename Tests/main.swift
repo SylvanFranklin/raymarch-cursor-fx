@@ -1,5 +1,10 @@
 import AppKit
 
+if let flag = CommandLine.arguments.last, flag == "--trace-reference" || flag == "--trace-compare" {
+  checkTraces(reference: flag == "--trace-reference")
+  exit(0)
+}
+
 if CommandLine.arguments.contains("--scenes") {
   let output = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
   try MainActor.assumeIsolated { try checkScenes(in: output) }
