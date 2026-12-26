@@ -65,7 +65,6 @@ priv fn Frame.include(mut frame: Frame, r: Rect) {
 
 /// Sample deterministically. No button, sound or flight state is consumed here.
 pub fn Layout.sample(layout: Layout, mut mesh: Mesh) -> Frame {
-    mesh.clear()
     let pose = layout.pose
     let hit = pose.hit
     let time = pose.time
@@ -93,7 +92,7 @@ pub fn Layout.sample(layout: Layout, mut mesh: Mesh) -> Frame {
             out.cane = cane(layout.root, layout.target, time, hit, mut mesh)
             out.include(out.cane.bounds)
         }
-        .Flock => {}
+        .Flock => mesh.clear()
     }
     out.counts = Counts {
         sections: mesh.sections.len()

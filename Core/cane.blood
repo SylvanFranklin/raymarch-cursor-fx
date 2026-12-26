@@ -69,6 +69,7 @@ priv fn Cane.scatter(mut c: Cane, mut mesh: Mesh, progress: f64, click: Point) {
 }
 
 pub fn cane(root: Point, target: Point, time: f64, hit: Smack, mut mesh: Mesh) -> Cane {
+    mesh.clear()
     let phase = hit.phase(time, 0.0, 1.0)
     let aim = target.lerp(hit.target.point, phase.strike)
     let axis = aim.sub(root)

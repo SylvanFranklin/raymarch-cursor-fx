@@ -6,7 +6,6 @@ test "octopus followers hit in sequence while independent arms keep wandering" {
     let hit = Smack { target: Target.at(m.tip.add(point(84.0, 39.0))), start: 8.0 }
     let mesh = Mesh.new()
     for i in 0..2 {
-        mesh.clear()
         let now = hit.start + CONTACT + i.to_f64() * 0.055
         let pose = octopus(m, now, hit, mut mesh)
         let spine = pose.limbs[i].spine

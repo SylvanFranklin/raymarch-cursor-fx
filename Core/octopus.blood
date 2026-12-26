@@ -162,6 +162,7 @@ priv fn Tentacle.shape(arm: Tentacle, mut mesh: Mesh) -> Limb {
 }
 
 pub fn octopus(m: Motion, time: f64, smack: Smack, mut mesh: Mesh) -> Octopus {
+    mesh.clear()
     let path = Perimeter.new(m.size)
     let amount = smooth(m.amount)
     let head = path.entry(m.position)
