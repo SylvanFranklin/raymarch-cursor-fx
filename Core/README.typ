@@ -41,6 +41,7 @@ On redraw, invalidate the previous regions, sample if visible, then invalidate t
 
 + Call `cfx_v1_defaults` and copy its `scene`. Set `pose.style` and `pose.motion.size`. The defaults also carry contact, duration and idle constants.
 + Use `cfx_v1_mouse` for input and `cfx_v1_advance` for time. Pass the resulting pose to `cfx_v1_layout`. The layout can also describe a still in local arm or cane coordinates.
++ Zero-initialize every output record and array before first use. Blood validates enum tags on entry, including in spare capacity. Use `calloc` or zero the newly added slots after `realloc`.
 + Call `cfx_v1_sample` with a frame and four caller-owned arrays. Empty slices may use `(NULL, 0)`. On a short buffer the call returns false, reports required element counts in `frame.counts` and leaves all four arrays untouched. Grow and retry the same layout. Read only the reported prefixes.
 + Keep mutable arguments disjoint. Check `cfx_rt_last_trap_code()` immediately after each call on the calling thread. A nonzero code invalidates the result. Discard that state and reinitialize before continuing. No pointers are retained.
 
