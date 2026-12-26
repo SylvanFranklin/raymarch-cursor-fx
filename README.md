@@ -100,7 +100,7 @@ To check the live integration, run `.build/check --live-herdr` in a focused loca
 
 ## Universal builds
 
-`make package` builds and tests from source, checks both architectures in the executable and library, verifies the signed app and bundled assets, and prints the SHA-256 digest of the ZIP in `.build/`. The [Homebrew formula](https://github.com/SylvanFranklin/homebrew-raymarch/blob/main/Formula/raymarch-cursor-fx.rb) uses the source archive’s digest.
+`make package` builds and tests from source and checks both architectures in the executable and library. It unpacks the ZIP, verifies the signed app and bundled assets, then reruns the offscreen tests against the embedded library with Swift optimizations enabled. It prints the SHA-256 digest of the verified ZIP in `.build/`. The [Homebrew formula](https://github.com/SylvanFranklin/homebrew-raymarch/blob/main/Formula/raymarch-cursor-fx.rb) uses the source archive’s digest.
 
 For a build host without a native Blood compiler, run `UNIVERSAL=1 make core` on a supported Mac. Copy the matching `.build/blood/universal/` directory to the build host and use the same Cursor FX revision. The Swift build accepts that directory directly.
 
