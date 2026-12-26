@@ -1,5 +1,9 @@
 SOURCES := $(filter-out Sources/Launch.swift,$(wildcard Sources/*.swift))
 TESTS := $(wildcard Tests/*.swift)
+BLOOD ?= blood
+CORE := package.blood $(wildcard Core/*.blood)
+ARCH := $(shell uname -m)
+CHECK := Tools/compile.sh $(ARCH) '@executable_path/blood/$(ARCH)'
 APP := Raymarch Cursor FX.app
 ZIP := .build/Raymarch-Cursor-FX-$(shell cat VERSION).zip
 
@@ -11,17 +15,16 @@ build:
 run: build
 	open "$(APP)"
 
-.build/check: $(SOURCES) $(TESTS)
-	mkdir -p .build
-	swiftc $(SOURCES) $(TESTS) -o $@
+.build/check: $(SOURCES) $(TESTS) $(CORE) Tools/compile.sh Makefile
+	$(CHECK) $(SOURCES) $(TESTS) -o $@
 
 test: .build/check
+	$(BLOOD) test
 	.build/check .build/gallery.png --gallery
 
 # Opt in to a real window export. Use the same optimization as the installed app.
 test-herdr:
-	mkdir -p .build
-	swiftc -O $(SOURCES) $(TESTS) -o .build/check-herdr
+	$(CHECK) -O $(SOURCES) $(TESTS) -o .build/check-herdr
 	.build/check-herdr --live-herdr --distort
 
 artwork: test

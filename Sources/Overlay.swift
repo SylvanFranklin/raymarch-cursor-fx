@@ -2,11 +2,21 @@ import AppKit
 import AVFoundation
 
 final class Canvas: NSView {
-  var style = Style.tentacle
-  var motion = Motion(size: .zero)
-  private var octopus: Octopus?
-  private var pendingClick: (point: Point, power: Double)?
-  private(set) var smack: Smack?
+  private var scene = coreDefaults.scene
+  private let drawing = Drawing()
+  private var flock = Flock()
+  var style = Style.tentacle {
+    didSet { scene.pose.style = style.core }
+  }
+  var motion: Motion {
+    get { Motion(value: scene.pose.motion) }
+    set { scene.pose.motion = newValue.value }
+  }
+  var lastTime: Double { scene.pose.time }
+  var smack: Smack? {
+    let hit = scene.pose.hit
+    return hit.target.cg.map { Smack(point: $0, start: hit.start) }
+  }
   var prepareCrack: ((Smack, Double) -> Void)?
   var glitch: PaneGlitch? {
     didSet {
@@ -14,28 +24,26 @@ final class Canvas: NSView {
       if let glitch { setNeedsDisplay(glitch.bounds) }
     }
   }
-  private var hold: WhipHold?
-  private var strikePower = 0.0
-  private var whip: Whip?
-  private var cane: CandyCane?
   var crack: AVAudioPlayer?
   var crackStart = 0.0
   var crackLead = 0.15
-  private var flock = Flock()
-  var lastTime = 0.0
 
   func mouseButton(_ button: Int, down: Bool, point: Point?, time: Double) {
-    guard style == .whip else {
-      if down, let point { pendingClick = (point, 0) }
-      return
-    }
-    if down {
-      guard hold == nil || hold?.button == button else { return }
-      hold = WhipHold(button: button, start: time)
-    } else if let hold, hold.button == button {
-      self.hold = nil
-      if let point { pendingClick = (point, hold.power(at: time)) }
-    }
+    var target = cfx_Target(point)
+    cfx_v1_mouse(&scene, Int32(button), down, &target, time)
+    if !coreSucceeded() { reset() }
+  }
+
+  private func reset() {
+    let size = motion.size, idle = motion.hideWhenIdle
+    scene = coreDefaults.scene
+    scene.pose.style = style.core
+    motion.size = size
+    motion.hideWhenIdle = idle
+    flock = Flock()
+    crack?.stop()
+    glitch = nil
+    needsDisplay = true
   }
 
   @objc func tick(_ link: CADisplayLink) {
@@ -54,101 +62,47 @@ final class Canvas: NSView {
         setNeedsDisplay(glitch.bounds)
       }
     }
-    let dt = min(0.05, max(0, now - lastTime))
-    lastTime = now
-    let old = armArea
-    let previousAmount = motion.extensionAmount
-    let holding = target != nil ? hold : nil
-    motion.update(target: target, now: now, dt: dt, clicked: pendingClick != nil || holding != nil)
-    if style == .flock {
-      flock.regions.forEach { setNeedsDisplay($0) }
-      let retreating = motion.extensionAmount == 0 || motion.extensionAmount < previousAmount
-      flock.update(target: retreating ? nil : target, size: motion.size, time: now, dt: dt)
-      flock.regions.forEach { setNeedsDisplay($0) }
-      return
-    }
-    if let pendingClick {
-      self.pendingClick = nil
-      strikePower = pendingClick.power
+    let wasVisible = scene.visible
+    var pointer = cfx_Target(target)
+    var events = cfx_Events()
+    cfx_v1_advance(&scene, now, &pointer, &events)
+    guard coreSucceeded() else { reset(); return }
+
+    if events.stop_sound { crack?.stop() }
+    if events.crack, let hit = smack {
+      let power = scene.pose.power
       if let crack {
         crack.stop()
         crack.currentTime = crackStart
-        crack.volume = crackStart == 0 ? Float(0.85 + 0.15 * strikePower) : 1
+        crack.volume = crackStart == 0 ? Float(0.85 + 0.15 * power) : 1
         crack.prepareToPlay()
-        // Start the swish early so the loudest transient lands on the contact frame.
-        let delay = max(0, now - CACurrentMediaTime() + Smack.contact - crackLead)
+        // The loudest transient in the bundled recording is 150 ms in.
+        let delay = max(0, hit.start - CACurrentMediaTime() + Smack.contact - crackLead)
         crack.play(atTime: crack.deviceCurrentTime + delay)
       }
-      let hit = Smack(point: pendingClick.point, start: now)
-      smack = hit
-      if style == .whip, target != nil { prepareCrack?(hit, strikePower) }
+      prepareCrack?(hit, power)
     }
-    if let smack, now - smack.start >= Smack.duration || target == nil {
-      self.smack = nil
-      if target == nil { crack?.stop() }
-    }
-    if let smack {
-      // Let the rest of the body catch up after a click wakes a hidden arm.
-      motion.extensionAmount = max(motion.extensionAmount, clamp((now - smack.start) / 0.36))
-    }
-    if style == .candyCane {
-      if let cane { setNeedsDisplay(cane.bounds) }
-      cane = motion.extensionAmount > 0 ? CandyCane(motion, time: now, smack: smack) : nil
-      if let cane { setNeedsDisplay(cane.bounds) }
-      return
-    }
-    if style == .whip {
-      let charging = holding?.power(at: now) ?? 0
-      if let holding {
-        motion.extensionAmount = max(motion.extensionAmount, clamp((now - holding.start) / 0.36))
-        if charging > 0 { smack = nil }
+
+    guard events.redraw else { return }
+    if style == .flock {
+      flock.regions.forEach { setNeedsDisplay($0) }
+      flock.update(target: events.flock_target.cg, size: motion.size, time: now, dt: events.dt)
+      flock.regions.forEach { setNeedsDisplay($0) }
+    } else {
+      if wasVisible { drawing.regions.forEach { setNeedsDisplay($0) } }
+      if scene.visible {
+        drawing.sample(scene.pose)
+        drawing.regions.forEach { setNeedsDisplay($0) }
       }
-      if smack != nil { motion.extensionAmount = max(motion.extensionAmount, strikePower) }
-      // Retraction leaves the grip parked on the active display. A static
-      // handle needs no redraw until the pointer moves or changes displays.
-      let show = target != nil || motion.extensionAmount > 0
-      if previousAmount == 0 && motion.extensionAmount == 0 && show == (whip != nil) { return }
-      if let whip { setNeedsDisplay(whip.bounds) }
-      whip = show ? Whip(motion, time: now, smack: smack, power: smack == nil ? charging : strikePower) : nil
-      if let whip { setNeedsDisplay(whip.bounds) }
-      return
     }
-    if style == .octopus {
-      octopus?.regions.forEach { setNeedsDisplay($0) }
-      octopus = motion.extensionAmount > 0 ? Octopus(motion, time: now, smack: smack) : nil
-      octopus?.regions.forEach { setNeedsDisplay($0) }
-      return
-    }
-    if !old.isEmpty { setNeedsDisplay(old) }
-    if !armArea.isEmpty { setNeedsDisplay(armArea) }
   }
-  private var armArea: CGRect {
-    guard style == .tentacle || style == .coral else { return .zero }
-    return motion.area(including: smack?.point)
-  }
+
   override func draw(_ rect: NSRect) {
     guard let g = NSGraphicsContext.current?.cgContext else { return }
     g.clear(rect)
     glitch?.draw(g, at: lastTime)
-    if style == .flock { return flock.draw(g) }
-    if let whip { return whip.draw(g) }
-    guard motion.extensionAmount > 0 else { return }
-    if let cane { return cane.draw(g) }
-    if let octopus { return octopus.draw(g) }
-    let phase = smack?.phase(at: lastTime) ?? .init()
-    let click = smack?.point ?? motion.center
-    let p = motion.center + (click - motion.center) * phase.strike
-    let axis = p - motion.anchor
-    g.saveGState()
-    g.translateBy(x: p.x, y: p.y)
-    g.rotate(by: atan2(axis.y, axis.x))
-    drawArm(
-      g, reach: (p - motion.anchor).length - 96, time: lastTime, speed: motion.speed,
-      bend: motion.bend, style: style, phase: phase)
-    g.restoreGState()
-    if let smack {
-      Smack.drawImpact(g, at: click, progress: smack.impact(at: lastTime), ink: color(0x68221d))
-    }
+    if style == .flock { flock.draw(g) }
+    else if scene.visible { drawing.draw(g, style: style) }
   }
 }
 
@@ -433,7 +387,6 @@ final class App: NSObject, NSApplicationDelegate {
         canvas.crack?.prepareToPlay()
       }
       canvas.motion.size = screen.frame.size
-      canvas.motion.bottomOnly = style == .candyCane
       canvas.motion.hideWhenIdle = hideWhenIdle
       w.contentView = canvas
       w.setFrame(screen.frame, display: true)
