@@ -71,16 +71,39 @@ Tested with Herdr desktop 0.1.21 and the default local herdr-core instance. If a
 
 ## Build and test
 
-Install the Xcode command line tools, then run `make run`. The app builds locally with Swift and the macOS frameworks.
+The app targets macOS 14 on Apple silicon and Intel. Building the core from source uses the Xcode command line tools and [Blood](https://github.com/anomalyco/blood) on Apple silicon. The compiler used here is Blood 0.0.22, whose Mac host requires macOS 15 or later. Put `blood` on your path or set `BLOOD` to its executable path.
 
 ```sh
+make build
 make test
+blood check
+blood lint
 .build/check .build/octopus.png --octopus
 .build/check .build/whip.png --whip
 ```
 
-`make test` checks motion, click timing, edge transitions, effect URLs, pane geometry and glitch clipping, then renders the gallery. The renderer also accepts `--flock`, `--candy`, `--tentacle` and `--gallery`. Omit the flag for Coral Snake.
+`make` and `./build.sh` build the core, generate its C header, link Swift against the matching library and sign the app. The app carries the library in `Contents/Frameworks` and runs without a Blood installation. `make run` also opens the app.
 
-To check the live integration, run `.build/check --live-herdr` in a focused local Herdr pane. This verifies timing, cleanup, cancellation and the menu preference with a silent, invisible test window. Run the same command from another terminal with Herdr visible behind it to check that the glitch stays off. For an end-to-end test including a temporary image of the current Herdr window, run `make test-herdr` from a focused local pane.
+`make test` runs Blood tests, a C client, a standalone Swift flock host and the Swift integration suite. It checks motion, click timing, edge transitions, effect URLs, pane geometry and glitch clipping. It writes `.build/gallery.png` and offscreen frame sequences in `.build/scenes/`. All pane images in this suite are synthetic. The renderer also accepts `--flock`, `--candy`, `--tentacle` and `--gallery`. Omit the flag for Coral Snake.
 
-`make artwork` regenerates the icon from `Logo.svg` with librsvg (`brew install librsvg`) and the gallery from the Swift drawings. The swish and crack in `Resources/Whip.wav` are timed for contact 150 ms into the clip. `make package` builds a universal Apple silicon and Intel app, checks its signature and bundled assets, and writes a release ZIP under `.build/`. It prints the ZIP’s SHA-256 digest. The [Homebrew formula](https://github.com/SylvanFranklin/homebrew-raymarch/blob/main/Formula/raymarch-cursor-fx.rb) uses the source archive’s digest.
+`make compare` runs identical inputs through the original Swift engine at `9338528` and the current Blood engine. It checks motion, flight and shape values over six simulated displays at 30–240 Hz with an absolute tolerance of `1e-8`. It also compares the gallery, six individual images, 150 display frames and 40 pane frames byte for byte. Both sets remain in `.build/compare/` for inspection. This optional test needs the original commit in the local Git history.
+
+To check the live integration, run `.build/check --live-herdr` in a focused local Herdr pane. This verifies timing, cleanup, cancellation and the menu preference with a silent, invisible test window. Run the same command from another terminal with Herdr visible behind it to check that the glitch stays off. The separate `make test-herdr` target requests a temporary image of the current Herdr window.
+
+`make artwork` regenerates the icon from `Logo.svg` with librsvg (`brew install librsvg`) and the gallery from the native painters. Whip schedules the 150 ms transient in `Resources/Whip.wav` to land at 180 ms after release.
+
+## Reuse the Blood core
+
+[Core](Core/) owns the display motion, button and idle state, procedural geometry, bird flight and scanline pattern. Swift owns AppKit, CoreGraphics painting, preferences, URL handling, audio playback and Herdr access. No screen pixels or pane contents enter Blood.
+
+`make core` writes `CursorFX.h` and `libCursorFX.dylib` under `.build/blood/$(uname -m)/`. The [core guide](Core/README.typ) covers the Blood and C entry points, ownership and frame sampling. The [standalone flock example](Tests/FlockHost/main.swift) drives a smaller, continuously orbiting formation from a fixed focus. A Swift host can use just `Sources/Blood.swift` and `Sources/Flock.swift` with the header and library.
+
+## Universal builds
+
+`make package` builds and tests from source, checks both architectures in the executable and library, verifies the signed app and bundled assets, and prints the SHA-256 digest of the ZIP in `.build/`. The [Homebrew formula](https://github.com/SylvanFranklin/homebrew-raymarch/blob/main/Formula/raymarch-cursor-fx.rb) uses the source archive’s digest.
+
+For a build host without a native Blood compiler, run `UNIVERSAL=1 make core` on a supported Mac. Copy the matching `.build/blood/universal/` directory to the build host and use the same Cursor FX revision. The Swift build accepts that directory directly.
+
+```sh
+CURSOR_FX_CORE=/path/to/universal ./build.sh
+```
