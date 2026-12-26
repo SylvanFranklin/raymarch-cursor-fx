@@ -1,0 +1,122 @@
+namespace cfx
+
+// Display-local points. The origin is at the lower left, angles are radians.
+@repr(C) @derive(Copy)
+pub struct Point {
+    pub x: f64 = 0.0
+    pub y: f64 = 0.0
+}
+
+@inline
+pub fn point(x: f64, y: f64) -> Point { Point { x, y } }
+
+@inline
+pub fn Point.unit(angle: f64) -> Point { point(angle.cos(), angle.sin()) }
+
+@inline
+pub fn Point.add(p: Point, q: Point) -> Point { point(p.x + q.x, p.y + q.y) }
+
+@inline
+pub fn Point.sub(p: Point, q: Point) -> Point { point(p.x - q.x, p.y - q.y) }
+
+@inline
+pub fn Point.scale(p: Point, factor: f64) -> Point { point(p.x * factor, p.y * factor) }
+
+@inline
+pub fn Point.lerp(p: Point, q: Point, t: f64) -> Point { p.add(q.sub(p).scale(t)) }
+
+@inline
+pub fn Point.dot(p: Point, q: Point) -> f64 { p.x * q.x + p.y * q.y }
+
+@inline
+pub fn Point.normal(p: Point) -> Point { point(-p.y, p.x) }
+
+@inline
+pub fn Point.length(p: Point) -> f64 { p.x.hypot(p.y) }
+
+@inline
+pub fn Point.direction(p: Point, minimum: f64) -> Point {
+    p.scale(1.0 / p.length().max(minimum))
+}
+
+@inline
+pub fn Point.angle(p: Point) -> f64 { p.y.atan2(p.x) }
+
+pub fn cubic(a: Point, b: Point, c: Point, d: Point, t: f64) -> Point {
+    let u = 1.0 - t
+    a.scale(u * u * u).add(b.scale(3.0 * u * u * t))
+        .add(c.scale(3.0 * u * t * t)).add(d.scale(t * t * t))
+}
+
+@repr(C) @derive(Copy)
+pub struct Size {
+    pub width: f64 = 0.0
+    pub height: f64 = 0.0
+}
+
+pub fn Size.short_side(size: Size) -> f64 { size.width.min(size.height) }
+
+@repr(C) @derive(Copy)
+pub struct Rect {
+    pub x: f64 = 0.0
+    pub y: f64 = 0.0
+    pub width: f64 = 0.0
+    pub height: f64 = 0.0
+}
+
+pub fn Rect.at(p: Point) -> Rect { Rect { x: p.x, y: p.y } }
+
+pub fn Rect.padded(r: Rect, d: f64) -> Rect {
+    Rect { x: r.x - d, y: r.y - d, width: r.width + 2.0 * d, height: r.height + 2.0 * d }
+}
+
+pub fn Rect.union(a: Rect, b: Rect) -> Rect {
+    let x = a.x.min(b.x)
+    let y = a.y.min(b.y)
+    Rect {
+        x, y
+        width: (a.x + a.width).max(b.x + b.width) - x
+        height: (a.y + a.height).max(b.y + b.height) - y
+    }
+}
+
+pub fn Rect.include(mut bounds: Rect, p: Point) {
+    bounds = bounds.union(Rect.at(p))
+}
+
+pub fn Rect.intersects(r: Rect, size: Size) -> bool {
+    r.x < size.width && r.y < size.height && r.x + r.width > 0.0 && r.y + r.height > 0.0
+}
+
+@inline
+pub fn clamp(x: f64) -> f64 { x.max(0.0).min(1.0) }
+
+@inline
+pub fn smooth(x: f64) -> f64 {
+    let t = clamp(x)
+    t * t * (3.0 - 2.0 * t)
+}
+
+@inline
+priv fn square(x: f64) -> f64 { x * x }
+
+@repr(C) @derive(Copy)
+pub struct Section {
+    pub center: Point
+    pub tangent: Point = Point {}
+    pub radius: f64
+    pub roll: f64 = 0.0
+}
+
+pub fn Section.edge(s: Section, fraction: f64) -> Point {
+    s.center.add(s.tangent.normal().scale(s.radius * fraction))
+}
+
+pub fn Section.lerp(a: Section, b: Section, t: f64) -> Section {
+    Section {
+        center: a.center.lerp(b.center, t)
+        tangent: a.tangent.lerp(b.tangent, t)
+        radius: a.radius + (b.radius - a.radius) * t
+        roll: a.roll + (b.roll - a.roll) * t
+    }
+}

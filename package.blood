@@ -1,0 +1,6 @@
+Package {
+    name: "cfx"
+    src: "Core"
+    caps: []
+    ffi: Ffi { symbols: ["cfx_v1_*"] }
+}

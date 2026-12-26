@@ -1,0 +1,222 @@
+namespace cfx
+
+pub const RADIUS: f64 = 112.0
+pub const IDLE_SECONDS: f64 = 10.0
+priv const CORNER: f64 = RADIUS * std.f64.HALF_PI
+
+@repr(C, u32) @derive(Copy, Eq)
+pub enum Edge { Bottom, Right, Top, Left }
+
+priv fn Edge.distance(e: Edge, p: Point, size: Size) -> f64 {
+    match e {
+        .Bottom => p.y
+        .Right => size.width - p.x
+        .Top => size.height - p.y
+        .Left => p.x
+    }
+}
+
+// Compare in perimeter order, including ties at corners and at the centre.
+priv fn nearer(first: Edge, second: Edge, p: Point, size: Size) -> Edge {
+    if first.distance(p, size) <= second.distance(p, size) { first } else { second }
+}
+
+priv fn nearest(p: Point, size: Size) -> Edge {
+    let edge = nearer(.Bottom, .Right, p, size)
+    nearer(nearer(edge, .Top, p, size), .Left, p, size)
+}
+
+/// Arc length along a rounded rectangle entirely outside the display.
+@derive(Copy)
+pub struct Perimeter {
+    pub size: Size
+    pub length: f64
+}
+
+pub fn Perimeter.new(size: Size) -> Perimeter {
+    Perimeter { size, length: 2.0 * (size.width + size.height) + 4.0 * CORNER }
+}
+
+pub fn Perimeter.position(path: Perimeter, p: Point, edge: Edge) -> f64 {
+    let w = path.size.width
+    let half = path.length / 2.0
+    match edge {
+        .Bottom => p.x
+        .Right => w + CORNER + p.y
+        .Top => half + w - p.x
+        .Left => half + w + CORNER + path.size.height - p.y
+    }
+}
+
+// IEEE remainder, including ties to even on a jump exactly halfway round.
+pub fn Perimeter.delta(path: Perimeter, start: f64, end: f64) -> f64 {
+    let d = end - start
+    d - (d / path.length).round_ties_even() * path.length
+}
+
+pub fn Perimeter.at(path: Perimeter, position: f64) -> Point {
+    let d = position.rem_euclid(path.length)
+    let origin = Point {}
+    let direction = point(1.0, 0.0)
+    let w = path.size.width
+    let h = path.size.height
+    for span in [w, h, w, h] {
+        if d <= span {
+            return origin.add(direction.scale(d)).sub(direction.normal().scale(RADIUS))
+        }
+        origin = origin.add(direction.scale(span))
+        d -= span
+        if d <= CORNER {
+            let a = d / RADIUS
+            return origin.add(direction.scale(RADIUS * a.sin()))
+                .sub(direction.normal().scale(RADIUS * a.cos()))
+        }
+        d -= CORNER
+        direction = direction.normal()
+    }
+    point(0.0, -RADIUS)
+}
+
+// Average the tangent over a span so rotation eases through each corner.
+pub fn Perimeter.inward(path: Perimeter, position: f64, span: f64) -> Point {
+    path.at(position + span).sub(path.at(position - span)).normal().direction(1.0)
+}
+
+@repr(C) @derive(Copy)
+pub struct Target {
+    pub present: bool = false
+    pub point: Point = Point {}
+}
+
+pub fn Target.at(p: Point) -> Target { Target { present: true, point: p } }
+
+priv fn Target.same(a: Target, b: Target) -> bool {
+    a.present == b.present && (!a.present || (a.point.x == b.point.x && a.point.y == b.point.y))
+}
+
+@repr(C) @derive(Copy)
+pub struct Motion {
+    pub size: Size = Size {}
+    pub bottom_only: bool = false
+    pub hide_when_idle: bool = true
+    pub edge: Edge = .Left
+    pub tip: Point = Point {}
+    pub amount: f64 = 0.0
+    pub speed: f64 = 0.0
+    pub position: f64 = 0.0
+    pub velocity: f64 = 0.0
+    pub lead_time: f64 = 0.0
+    pub trailing_tip: Point = Point {}
+    pub last_pointer: Target = Target {}
+    pub last_movement: f64 = 0.0
+}
+
+@repr(C) @derive(Copy)
+pub struct Guide {
+    pub anchor: Point
+    pub center: Point
+    pub bend: f64
+}
+
+pub fn Motion.guide(m: Motion) -> Guide {
+    let path = Perimeter.new(m.size)
+    let anchor = path.at(m.position)
+    let axis = m.tip.sub(anchor)
+    let span = (m.size.short_side() * 0.45).min(480.0)
+    let normal = axis.normal().direction(1.0)
+    let turn = path.inward(m.position, span).dot(normal)
+    let drag = m.trailing_tip.sub(m.tip).dot(normal)
+    let limit = 260.0 * (axis.length() / 650.0).tanh()
+    let amount = smooth(m.amount)
+    Guide {
+        anchor
+        center: anchor.add(axis.scale(amount))
+        bend: limit * (turn * 1.6 + drag / limit.max(1.0) * 0.5).tanh() * amount
+    }
+}
+
+pub fn Guide.area(g: Guide, click: Target) -> Rect {
+    let bounds = Rect.at(g.anchor)
+    bounds.include(g.center)
+    if click.present { bounds.include(click.point) }
+    bounds.padded(220.0 + g.bend.abs())
+}
+
+// Inactivity uses wall time, independent of the capped integration step.
+pub fn Motion.update(mut m: Motion, target: Target, now: f64, dt: f64, clicked: bool) {
+    if clicked || !target.same(m.last_pointer) || !m.hide_when_idle {
+        m.last_movement = now
+        m.last_pointer = target
+    }
+    if target.present && m.hide_when_idle && now - m.last_movement >= IDLE_SECONDS {
+        m.amount = (m.amount - dt / 0.95).max(0.0)
+        return
+    }
+    m.step(target, dt)
+}
+
+pub fn Motion.step(mut m: Motion, target: Target, dt: f64) {
+    if !target.present {
+        m.amount = (m.amount - dt * 6.0).max(0.0)
+        return
+    }
+    let p = target.point
+    let starting = m.amount == 0.0
+    if starting {
+        m.tip = p
+        m.trailing_tip = p
+        m.lead_time = 0.0
+        m.speed = 0.0
+        m.velocity = 0.0
+    }
+    let offset = p.sub(m.tip)
+    let gain = 1.0 - (-dt * 21.0).exp()
+    m.tip = m.tip.add(offset.scale(gain))
+    m.trailing_tip = m.trailing_tip.lerp(m.tip, 1.0 - (-dt * 3.0).exp())
+    m.speed += (clamp(offset.length() / 125.0) - m.speed) * gain
+    m.amount = (m.amount + dt / 1.65).min(1.0)
+
+    if m.bottom_only {
+        let margin = (m.size.width / 2.0).min(96.0)
+        m.edge = .Bottom
+        m.position = m.trailing_tip.x.min(m.size.width - margin).max(margin)
+        return
+    }
+
+    let path = Perimeter.new(m.size)
+    let closest = nearest(p, m.size)
+    if starting || m.edge.distance(p, m.size) - closest.distance(p, m.size) > 10.0 {
+        m.edge = closest
+    }
+    // Blend adjacent projections near the diagonal, including the zero seam.
+    let adjacent = match m.edge {
+        .Bottom | .Top => nearer(.Right, .Left, m.tip, m.size)
+        .Right | .Left => nearer(.Bottom, .Top, m.tip, m.size)
+    }
+    let gap = adjacent.distance(m.tip, m.size) - m.edge.distance(m.tip, m.size)
+    let goal = path.position(m.tip, m.edge)
+    goal += path.delta(goal, path.position(m.tip, adjacent)) * smooth(0.5 - gap / 160.0)
+    if starting { m.position = goal }
+    m.chase(-path.delta(m.position, goal), path.length / 24.0, dt)
+}
+
+// Give the tip a head start after resting. Saturate the spring displacement
+// at long range to cruise around half the perimeter in roughly 12 seconds.
+priv fn Motion.chase(mut m: Motion, error: f64, cruise: f64, dt: f64) {
+    if error.abs() < 1.0 && m.velocity.abs() < 2.0 {
+        m.lead_time = 0.0
+    } else {
+        m.lead_time += dt
+    }
+    if m.lead_time < 0.45 && m.velocity.abs() < 2.0 {
+        m.velocity = 0.0
+        return
+    }
+    let rate = 3.0
+    let limit = 2.0 * cruise / rate
+    let displacement = error.clamp(-limit, limit)
+    let decay = (-rate * dt).exp()
+    let impulse = (m.velocity + rate * displacement) * dt
+    m.position += (displacement + impulse) * decay - displacement
+    m.velocity = (m.velocity - rate * impulse) * decay
+}

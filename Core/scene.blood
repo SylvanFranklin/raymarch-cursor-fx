@@ -1,0 +1,152 @@
+namespace cfx
+
+pub const CONTACT: f64 = 0.18
+pub const DURATION: f64 = 0.68
+
+@repr(C, u32) @derive(Copy, Eq)
+pub enum Style { Tentacle, Octopus, Flock, Coral, Whip, CandyCane }
+
+@repr(C) @derive(Copy)
+pub struct Phase {
+    pub strike: f64 = 0.0
+    pub windup: f64 = 0.0
+    pub recoil: f64 = 0.0
+}
+
+@repr(C) @derive(Copy)
+pub struct Smack {
+    pub target: Target = Target {}
+    pub start: f64 = 0.0
+}
+
+pub fn Smack.phase(hit: Smack, time: f64, delay: f64, strength: f64) -> Phase {
+    if !hit.target.present { return Phase {} }
+    let age = time - hit.start - delay
+    let down = smooth((age - 0.08) / (CONTACT - 0.08))
+    let release = age - CONTACT - 0.04
+    Phase {
+        strike: strength * down * (1.0 - smooth(release / 0.26))
+        windup: strength * smooth(age / 0.08) * (1.0 - down)
+        recoil: strength * smooth(release / 0.23) * (1.0 - smooth((release - 0.23) / 0.16))
+    }
+}
+
+pub fn Smack.impact(hit: Smack, time: f64) -> f64 {
+    if hit.target.present { (time - hit.start - CONTACT) / 0.16 } else { -1.0 }
+}
+
+pub fn charge(start: f64, time: f64) -> f64 {
+    smooth((time - start - 0.10) / 0.90)
+}
+
+/// A pose may be sampled repeatedly without advancing the simulation.
+@repr(C) @derive(Copy)
+pub struct Pose {
+    pub style: Style = .Tentacle
+    pub motion: Motion = Motion {}
+    pub time: f64 = 0.0
+    pub hit: Smack = Smack {}
+    pub power: f64 = 0.0
+}
+
+/// One scene per display. The host supplies display-local targets and a
+/// monotonic clock. Buttons may arrive between frames or on another display.
+@repr(C) @derive(Copy)
+pub struct Scene {
+    pub pose: Pose = Pose {}
+    pub visible: bool = false
+    pub holding: bool = false
+    pub button: i32 = 0
+    pub pressed_at: f64 = 0.0
+    pub pending: Target = Target {}
+    pub pending_power: f64 = 0.0
+}
+
+pub fn Scene.mouse(mut scene: Scene, button: i32, down: bool, target: Target, time: f64) {
+    if scene.pose.style == .Flock { return }
+    if scene.pose.style != .Whip {
+        if down && target.present {
+            scene.pending = target
+            scene.pending_power = 0.0
+        }
+        return
+    }
+    if down {
+        if scene.holding && scene.button != button { return }
+        scene.holding = true
+        scene.button = button
+        scene.pressed_at = time
+    } else if scene.holding && scene.button == button {
+        scene.holding = false
+        if target.present {
+            scene.pending = target
+            scene.pending_power = charge(scene.pressed_at, time)
+        }
+    }
+}
+
+/// One-shot host actions. A redraw invalidates both the previous and next
+/// regions. Flock keeps flying on a missing target until every bird has left.
+@repr(C) @derive(Copy)
+pub struct Events {
+    pub redraw: bool = true
+    pub crack: bool = false
+    pub stop_sound: bool = false
+    pub flock_target: Target = Target {}
+    pub dt: f64
+}
+
+pub fn Scene.advance(mut scene: Scene, now: f64, target: Target) -> Events {
+    let dt = (now - scene.pose.time).clamp(0.0, 0.05)
+    let events = Events { dt }
+    let previous = scene.pose.motion.amount
+    let style = scene.pose.style
+    let holding = style == .Whip && target.present && scene.holding
+    scene.pose.time = now
+    scene.pose.motion.bottom_only = style == .CandyCane
+    scene.pose.motion.update(target, now, dt, scene.pending.present || holding)
+    let amount = scene.pose.motion.amount
+
+    if style == .Flock {
+        if amount > 0.0 && amount >= previous { events.flock_target = target }
+        return events
+    }
+
+    // Latch the click on the display frame that starts the sound and animation.
+    if scene.pending.present {
+        scene.pose.hit = Smack { target: scene.pending, start: now }
+        scene.pose.power = scene.pending_power
+        scene.pending = Target {}
+        events.crack = style == .Whip && target.present
+    }
+    if scene.pose.hit.target.present {
+        let age = now - scene.pose.hit.start
+        if age >= DURATION || !target.present {
+            scene.pose.hit = Smack {}
+            events.stop_sound = !target.present
+        } else {
+            // A click wakes a hidden arm faster than ordinary pointer motion.
+            amount = amount.max(clamp(age / 0.36))
+        }
+    }
+
+    if style == .Whip {
+        let charging = 0.0
+        if holding {
+            charging = charge(scene.pressed_at, now)
+            amount = amount.max(clamp((now - scene.pressed_at) / 0.36))
+            if charging > 0.0 { scene.pose.hit = Smack {} }
+        }
+        if scene.pose.hit.target.present {
+            amount = amount.max(scene.pose.power)
+        } else {
+            scene.pose.power = charging
+        }
+    }
+
+    let visible = amount > 0.0 || (style == .Whip && target.present)
+    events.redraw = previous > 0.0 || amount > 0.0 || visible != scene.visible
+    scene.visible = visible
+    scene.pose.motion.amount = amount
+    events
+}

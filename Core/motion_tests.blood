@@ -1,0 +1,73 @@
+namespace cfx
+
+test "the tip gets a head start when crossing the display" {
+    let m = Motion { size: Size { width: 1200.0, height: 900.0 } }
+    let first = Target.at(point(25.0, 450.0))
+    let last = Target.at(point(1175.0, 450.0))
+    for _ in 0..120 { m.step(first, 1.0 / 60.0) }
+    let anchor = m.guide().anchor
+    assert m.edge == .Left
+    for _ in 0..24 { m.step(last, 1.0 / 60.0) }
+    assert m.guide().anchor.sub(anchor).length() == 0.0
+    assert m.guide().center.sub(last.point).length() < 1.0
+    for _ in 0..876 { m.step(last, 1.0 / 60.0) }
+    assert m.edge == .Right
+    assert m.guide().anchor.sub(point(1312.0, 450.0)).length() < 1.0
+}
+
+test "idle follows wall time, clicks wake the arm and integration is bounded" {
+    let scene = Scene {}
+    scene.pose.motion.size = Size { width: 1200.0, height: 900.0 }
+    let p = Target.at(point(400.0, 300.0))
+    let first = scene.advance(1.0, p)
+    assert first.dt == 0.05 && scene.visible
+    for i in 1..=120 {
+        let _ = scene.advance(1.0 + i.to_f64() / 60.0, p)
+    }
+    assert scene.pose.motion.amount == 1.0
+    for i in 0..=60 {
+        let _ = scene.advance(11.0 + i.to_f64() / 60.0, p)
+    }
+    assert !scene.visible
+    scene.mouse(0, true, p, 12.0)
+    let wake = scene.advance(12.01, p)
+    assert scene.visible && wake.redraw && !wake.crack
+    assert scene.pose.hit.target.present
+    let _ = scene.advance(13.0, p)
+    assert !scene.pose.hit.target.present
+}
+
+test "a dragged hold charges across displays, ignores other buttons, strikes once" {
+    let a = Scene {}
+    a.pose.style = .Whip
+    a.pose.motion.size = Size { width: 1440.0, height: 900.0 }
+    let b = a
+    let p = Target.at(point(350.0, 220.0))
+    let outside = Target {}
+    a.mouse(1, true, p, 1.0)
+    b.mouse(1, true, outside, 1.0)
+    b.mouse(0, true, p, 1.4)
+    b.mouse(0, false, p, 1.5)
+    assert !b.advance(1.55, p).crack
+    assert (b.pose.power - 0.5).abs() < 0.0001
+    a.mouse(1, false, outside, 2.0)
+    b.mouse(1, false, p, 2.0)
+    assert !a.advance(2.01, outside).crack
+    assert b.advance(2.01, p).crack
+    assert b.pose.hit.start == 2.01 && b.pose.power == 1.0
+    assert !b.advance(2.04, p).crack
+    assert b.advance(2.05, outside).stop_sound
+    assert !b.pose.hit.target.present
+}
+
+test "parked grip is static until its pointer leaves" {
+    let s = Scene {}
+    s.pose.style = .Whip
+    s.pose.motion.size = Size { width: 800.0, height: 600.0 }
+    let p = Target.at(point(600.0, 320.0))
+    assert s.advance(1.0, p).redraw
+    for i in 0..=120 { let _ = s.advance(11.0 + i.to_f64() / 60.0, p) }
+    assert s.visible && s.pose.motion.amount == 0.0
+    assert !s.advance(14.0, p).redraw
+    assert s.advance(15.0, Target {}).redraw && !s.visible
+}

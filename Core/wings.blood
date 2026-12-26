@@ -1,0 +1,101 @@
+namespace cfx
+
+@repr(C) @derive(Copy)
+pub struct Quadratic {
+    pub start: Point = Point {}
+    pub control: Point = Point {}
+    pub end: Point = Point {}
+}
+
+@repr(C) @derive(Copy)
+pub struct Wing {
+    pub shoulder: Point
+    pub wrist: Point
+    pub tip: Point
+    pub tip_control: Point
+    pub trailing_a: Point
+    pub trailing_b: Point
+    pub base: Point
+    pub elbow: Point
+    pub elbow_control: Point
+    pub joint: Point
+    pub joint_control: Point
+    pub feathers: [Quadratic; 8] = [Quadratic {}; 8]
+}
+
+// Local coordinates follow the fixed bird artwork. The fan trails the wrist,
+// so each outer feather lags the downstroke. All tips share one cubic edge.
+priv fn wing(side: f64, beat: f64, bank: f64, tuck_amount: f64) -> Wing {
+    let left = side < 0.0
+    let shoulder = if left { point(193.0, 164.0) } else { point(222.0, 153.0) }
+    let base = if left { point(236.0, 264.0) } else { point(285.0, 244.0) }
+    let tuck = tuck_amount.max(0.38 * (side * bank.sin()).max(0.0))
+    let fold = tuck + (1.0 - tuck) * (1.0 - (beat + side * 0.11).cos()) * 0.5
+    let fan = tuck + (1.0 - tuck) * (1.0 - (beat - 0.54 + side * 0.11).cos()) * 0.5
+    let wrist = shoulder.add(point(
+        side * (95.0 - 30.0 * fold - 9.0 * tuck_amount), -52.0 + 58.0 * fold + 20.0 * tuck_amount,
+    ))
+    let tip = wrist.add(point(
+        side * (87.0 - 51.0 * fan - 25.0 * tuck_amount), -64.0 + 105.0 * fan + 30.0 * tuck_amount,
+    ))
+    let elbow = wrist.add(point(-side * 24.0, 39.0 - 10.0 * fold))
+    let a = tip.add(point(side * (44.0 - 35.0 * fan), 127.0 - 66.0 * fan))
+    let reach = if left { 133.0 } else { 97.0 }
+    let b = base.add(point(side * reach * (1.0 - 0.55 * fan), if left { 73.0 } else { 12.0 }))
+    let out = Wing {
+        shoulder, wrist, tip, base, elbow
+        tip_control: wrist.lerp(tip, 0.55).add(point(0.0, 7.0))
+        trailing_a: a
+        trailing_b: b
+        elbow_control: wrist.add(point(side * 6.0, 22.0))
+        joint: shoulder.add(point(0.0, 22.0))
+        joint_control: elbow.add(point(-side * 24.0, 15.0))
+    }
+    for j in 0..out.feathers.len() {
+        let t = (j + 1).to_f64() / 9.0
+        let start = wrist.lerp(base, t.pow(1.45))
+        let end = cubic(tip, a, b, base, t)
+        out.feathers[j] = Quadratic {
+            start, end
+            control: start.add(end).scale(0.5).add(point(0.0, side * 9.0))
+        }
+    }
+    out
+}
+
+@repr(C) @derive(Copy)
+pub struct BirdPose {
+    pub bird: Bird
+    pub bounds: Rect
+    pub scale_y: f64
+    pub span: f64
+    pub shear: f64
+    pub shift: f64
+    pub eye_offset: f64
+    pub crossing: bool
+    pub far: Wing
+    pub near: Wing
+}
+
+pub fn Bird.pose(b: Bird) -> BirdPose {
+    let dive = clamp(-b.velocity.y / b.velocity.length().max(120.0))
+    let roll = b.roll_sign * 2.0 * std.f64.PI * smooth(b.roll_progress)
+    let tuck = square((roll * 0.5).sin())
+    let depth = roll.sin()
+    let span = roll.cos()
+    let slope = 42.0 / 158.0
+    let axis = 226.0 - 188.0 * slope
+    let near_side = if depth > 0.0 { -1.0 } else { 1.0 }
+    BirdPose {
+        bird: b
+        bounds: b.bounds()
+        scale_y: b.scale * (1.0 - 0.36 * dive)
+        span
+        shear: slope * (1.0 - span)
+        shift: axis * (1.0 - span) + 37.0 * depth
+        eye_offset: -22.0 * tuck
+        crossing: depth.abs() > 0.32
+        far: wing(-near_side, b.beat, b.bank, tuck)
+        near: wing(near_side, b.beat, b.bank, tuck)
+    }
+}

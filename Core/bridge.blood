@@ -1,0 +1,71 @@
+namespace cfx
+
+// This is the sole C boundary. Blood generates the C declarations and their
+// layout assertions. The caller owns all state and storage between calls.
+@repr(C) @derive(Copy)
+pub struct Defaults {
+    pub contact: f64 = CONTACT
+    pub duration: f64 = DURATION
+    pub idle_seconds: f64 = IDLE_SECONDS
+    pub radius: f64 = RADIUS
+    pub scene: Scene = Scene {}
+    pub flock: FlockConfig = FlockConfig {}
+}
+
+@export("cfx_v1_defaults")
+pub fn defaults(mut out: Defaults) {
+    out = Defaults {}
+}
+
+@export("cfx_v1_mouse")
+pub fn mouse(mut scene: Scene, button: i32, down: bool, target: Target, time: f64) {
+    scene.mouse(button, down, target, time)
+}
+
+@export("cfx_v1_advance")
+pub fn advance(mut scene: Scene, now: f64, target: Target, mut events: Events) {
+    events = scene.advance(now, target)
+}
+
+@export("cfx_v1_track")
+pub fn track(mut motion: Motion, target: Target, now: f64, dt: f64, observe_idle: bool, clicked: bool) {
+    if observe_idle {
+        motion.update(target, now, dt, clicked)
+    } else {
+        motion.step(target, dt)
+    }
+}
+
+@export("cfx_v1_guide")
+pub fn guide(motion: Motion, click: Target, mut out: Guide, mut area: Rect) {
+    out = motion.guide()
+    area = if motion.amount > 0.0 { out.area(click) } else { Rect {} }
+}
+
+@export("cfx_v1_phase")
+pub fn phase(hit: Smack, time: f64, delay: f64, strength: f64, mut out: Phase) -> f64 {
+    out = hit.phase(time, delay, strength)
+    hit.impact(time)
+}
+
+@export("cfx_v1_charge")
+pub fn hold_power(start: f64, time: f64) -> f64 { charge(start, time) }
+
+// The update is separate from sampling. Consumers needing just the steering
+// state can read the slots directly and skip all wing geometry.
+@export("cfx_v1_flock_update")
+pub fn flock_update(mut f: Flock, cfg: FlockConfig, target: Target, size: Size, time: f64, dt: f64) {
+    f.update(cfg, target, size, time, dt)
+}
+
+@export("cfx_v1_flock_sample")
+pub fn flock_sample(f: Flock, mut out: [BirdPose]) -> u64 {
+    let count: u64 = 0
+    for b in f.birds {
+        if b.active {
+            if count < out.len() { out[count] = b.pose() }
+            count += 1
+        }
+    }
+    count
+}
