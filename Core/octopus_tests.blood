@@ -1,0 +1,27 @@
+namespace cfx
+
+test "octopus followers hit in sequence while independent arms keep wandering" {
+    let m = Motion { size: Size { width: 1260.0, height: 640.0 } }
+    for _ in 0..120 { m.step(Target.at(point(630.0, 292.0)), 1.0 / 60.0) }
+    let hit = Smack { target: Target.at(m.tip.add(point(84.0, 39.0))), start: 8.0 }
+    let mesh = Mesh.new()
+    for i in 0..2 {
+        mesh.clear()
+        let now = hit.start + CONTACT + i.to_f64() * 0.055
+        let pose = octopus(m, now, hit, mut mesh)
+        let spine = pose.limbs[i].spine
+        let tip = mesh.sections[spine.first + spine.count - 1].center
+        assert tip.sub(hit.target.point).length() < 0.01
+        assert pose.followers == 2 && pose.count >= 3
+        let other = Mesh.new()
+        let normal = octopus(m, now, Smack {}, mut other)
+        for j in 2..normal.count {
+            let a = pose.limbs[j].spine
+            let b = normal.limbs[j].spine
+            assert a.count == b.count
+            for k in 0..a.count {
+                assert mesh.sections[a.first + k].center.sub(other.sections[b.first + k].center).length() == 0.0
+            }
+        }
+    }
+}

@@ -1,0 +1,23 @@
+namespace cfx
+
+test "cane strikes the raw click and leaves stars behind during recoil" {
+    let m = Motion { size: Size { width: 800.0, height: 1200.0 }, bottom_only: true }
+    let p = Target.at(point(1.0, 1199.0))
+    let mesh = Mesh.new()
+    for _ in 0..180 { m.step(p, 1.0 / 60.0) }
+    let root = m.guide().anchor
+    assert root.y == -RADIUS && root.x == 96.0
+    let hit = Smack { target: p }
+    let impact = cane(root, cane_target(m, root), CONTACT, hit, mut mesh)
+    assert impact.tip.sub(p.point).length() < 0.001
+    assert mesh.patches.len() > 20
+    for patch in mesh.patches { assert patch.vertices.count == 25 }
+    mesh.clear()
+    let recoil = cane(root, point(500.0, 230.0), 0.31, hit, mut mesh)
+    assert recoil.tip.sub(p.point).length() > 50.0
+    assert recoil.burst.sub(p.point).length() == 0.0
+    for star in recoil.stars { assert star.count == 10 }
+    mesh.clear()
+    let hidden = cane(root, root, 1.0, Smack {}, mut mesh)
+    assert hidden.radius == 0.0 && mesh.points.is_empty()
+}

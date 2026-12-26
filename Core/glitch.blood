@@ -1,0 +1,160 @@
+namespace cfx
+
+// Pane-local geometry only. Window identity, images and pixel access never
+// cross this boundary. Equal input gives equal strips on every display.
+@repr(C) @derive(Copy)
+pub struct Glitch {
+    pub size: Size
+    pub point: Point
+    pub start: f64
+    pub power: f64
+    pub contents: bool
+}
+
+@repr(C, u32) @derive(Copy, Eq)
+pub enum Ink { Cyan, Pink, Gold, Dark, Light, Clean, Split }
+
+@repr(C) @derive(Copy)
+pub struct Strip {
+    pub rect: Rect
+    pub ink: Ink
+    pub alpha: f64 = 1.0
+    pub shift: f64 = 0.0
+}
+
+pub fn Glitch.duration(g: Glitch) -> f64 {
+    (if g.contents { 0.25 } else { 0.18 }) + 0.08 * g.power
+}
+
+pub fn Glitch.frame(g: Glitch, time: f64) -> i32 {
+    if time < g.start || time >= g.start + g.duration() { return -1 }
+    ((time - g.start) * 36.0).to_i32()
+}
+
+priv struct Noise {
+    seed: u64
+}
+
+@overflow(wrap)
+priv fn Noise.new(start: f64, frame: u64) -> Noise {
+    Noise { seed: start.to_bits() + frame * 0x9e3779b97f4a7c15 }
+}
+
+@overflow(wrap)
+priv fn Noise.next(mut noise: Noise) -> f64 {
+    noise.seed = noise.seed * 6364136223846793005 + 1442695040888963407
+    (noise.seed >> 32).to_f64() / 4294967296.0
+}
+
+@derive(Copy)
+priv struct Raster {
+    size: Size
+    center: Point
+    progress: f64
+    scale: f64
+    intensity: f64
+    strength: f64
+    spread: f64
+}
+
+priv fn Raster.strip(
+    raster: Raster, mut strips: Vec<Strip>, x: f64, y: f64, width: f64, height: f64, ink: Ink, alpha: f64,
+) {
+    strips.push(Strip {
+        ink, alpha: alpha * raster.intensity * raster.strength
+        rect: Rect { x: x.round(), y: y.round(), width: width.round(), height: height.round().max(1.0) }
+    })
+}
+
+priv fn Raster.band(r: Raster, mut strips: Vec<Strip>, y: f64, height: f64, shift: f64, kick: f64) {
+    let dx = (shift * kick / 6.0).round()
+    if dx == 0.0 { return }
+    strips.push(Strip {
+        rect: Rect { y, width: r.size.width, height }
+        ink: if shift.abs() >= 2.0 && r.progress < 0.70 { .Split } else { .Clean }
+        shift: dx
+    })
+}
+
+// Break the pane into displaced rows and thin reversed tears. Drop rows as
+// the shock wave recedes so the live terminal shows between remaining bands.
+priv fn Raster.tear(r: Raster, mut strips: Vec<Strip>, power: f64, mut noise: Noise) {
+    let kick = (r.size.width * 0.13).min((24.0 + 31.0 * power) * r.scale) * (1.0 - smooth(r.progress))
+    let recovery = smooth((r.progress - 0.22) / 0.74)
+    let wave = r.progress * r.size.height * 0.9
+    let y = 0.0
+    while y < r.size.height {
+        let height = (r.size.height - y).min(((9.0 + 25.0 * noise.next()) * r.scale).round().max(2.0))
+        let distance = (y + height * 0.5 - r.center.y).abs()
+        let shock = (1.0 - (distance - wave).abs() / (85.0 * r.scale)).max(0.0)
+        let strength = (1.0 + (4.0 * square(noise.next()) + 4.0 * shock).trunc()).min(6.0)
+        let direction = if noise.next() < 0.5 { 1.0 } else { -1.0 }
+        let slice = if noise.next() < 0.48 {
+            (height / 2.0).min(((1.0 + 4.0 * noise.next()) * r.scale).ceil())
+        } else {
+            0.0
+        }
+        if noise.next() >= recovery {
+            r.band(mut strips, y, height - slice, direction * strength, kick)
+            if slice > 0.0 {
+                r.band(mut strips, y + height - slice, slice, -direction * (strength + 2.0).min(6.0), kick)
+            }
+        }
+        y += height
+    }
+}
+
+priv fn Raster.cluster(r: Raster, mut strips: Vec<Strip>, first: bool, mut noise: Noise) {
+    let w = r.size.width
+    let y = if first { r.center.y } else { noise.next() * r.size.height }
+    let depth = (if first { 35.0 } else { 6.0 + noise.next() * 21.0 }) * r.scale
+    let direction = if noise.next() > 0.5 { r.spread } else { -r.spread }
+    let lead: Ink = if direction > 0.0 { .Cyan } else { .Pink }
+    let tail: Ink = if direction > 0.0 { .Pink } else { .Cyan }
+    let left = if first { r.center.x - w * 0.44 } else { (noise.next() * 0.82 - 0.06) * w }
+    let width = if first { w * 0.93 } else { w * (0.18 + 0.59 * noise.next()) }
+    r.strip(mut strips, left, y - depth / 2.0, width, depth, .Dark, 0.74)
+    r.strip(mut strips, left - direction, y + depth / 2.0, width, 2.0, lead, 0.65)
+    r.strip(mut strips, left + direction, y - depth / 2.0, width * 0.7, 1.0, tail, 0.8)
+    for _ in 0..(8.0 + 14.0 * r.intensity).to_u64() {
+        let x = left + width * noise.next()
+        let row = y + (noise.next() - 0.5) * depth * 1.7
+        let length = (width * 0.19 * noise.next().pow(3.0)).max(4.0)
+        let thickness = r.scale * (1.0 + 4.0 * noise.next())
+        r.strip(mut strips, x + direction, row, length, thickness, lead, 0.88)
+        r.strip(mut strips, x - direction, row + 1.0, length, thickness, tail, 0.78)
+        if noise.next() > 0.36 {
+            r.strip(mut strips, x, row, length, thickness, if first { .Gold } else { .Light }, 0.84)
+        }
+    }
+}
+
+pub fn Glitch.sample(g: Glitch, time: f64, mut strips: Vec<Strip>) {
+    strips.clear()
+    let frame = g.frame(time)
+    let w = g.size.width
+    let h = g.size.height
+    if frame < 0 || w <= 0.0 || h <= 0.0 { return }
+    let progress = frame.to_f64() / (g.duration() * 36.0)
+    let intensity = (0.72 + 0.28 * g.power) * (1.0 - smooth(progress))
+    let p = g.point
+    let inside = p.x >= 0.0 && p.x < w && p.y >= 0.0 && p.y < h
+    let scale = (w.min(h) / 640.0).clamp(0.5, 1.3)
+    let raster = Raster {
+        size: g.size
+        center: if inside { p } else { point(w / 2.0, h / 2.0) }
+        progress, scale, intensity
+        strength: if g.contents { 0.32 } else { 1.0 }
+        spread: (4.0 + 6.0 * g.power) * intensity * scale
+    }
+    let noise = Noise.new(g.start, frame.to_u64())
+    if g.contents { raster.tear(mut strips, g.power, mut noise) }
+    let y = (frame % 3).to_f64()
+    while y < h {
+        raster.strip(mut strips, 0.0, y, w, 1.0, .Cyan, 0.085)
+        y += 4.0
+    }
+    let density = if g.contents { 0.65 } else { 1.0 }
+    let clusters = ((5.0 + 5.0 * intensity + g.power * 3.0) * density).to_u64()
+    for i in 0..clusters { raster.cluster(mut strips, i == 0, mut noise) }
+}

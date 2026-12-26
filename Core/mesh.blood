@@ -1,0 +1,101 @@
+namespace cfx
+
+/// All ranges index elements, never bytes. Contours are stored contiguously
+/// so the painter can submit a whole ribbon at once.
+@repr(C) @derive(Copy)
+pub struct Span {
+    pub first: u64 = 0
+    pub count: u64 = 0
+}
+
+pub fn Span.between(first: u64, end: u64) -> Span {
+    Span { first, count: end - first }
+}
+
+@repr(C) @derive(Copy)
+pub struct Cup {
+    pub center: Point
+    pub a: f64
+    pub b: f64
+    pub angle: f64 = 0.0
+}
+
+// The native painter chooses colours and stroke/fill operations. These are
+// the surface features that vary in number and overlap order along a body.
+@repr(C, u32) @derive(Copy, Eq)
+pub enum Feature {
+    Skin, Ring, Stripe
+    Grip, Lash, Binding, Trim, GripWeave, LashWeave
+}
+
+@repr(C) @derive(Copy)
+pub struct Patch {
+    pub feature: Feature
+    pub shade: u32
+    pub vertices: Span
+}
+
+pub struct Mesh {
+    pub sections: Vec<Section>
+    pub points: Vec<Point>
+    pub cups: Vec<Cup>
+    pub patches: Vec<Patch>
+}
+
+pub fn Mesh.new() -> Mesh {
+    Mesh { sections: [], points: [], cups: [], patches: [] }
+}
+
+pub fn Mesh.clear(mut mesh: Mesh) {
+    mesh.sections.clear()
+    mesh.points.clear()
+    mesh.cups.clear()
+    mesh.patches.clear()
+}
+
+pub fn Mesh.patch(mut mesh: Mesh, feature: Feature, shade: u32, first: u64) {
+    mesh.patches.push(Patch { feature, shade, vertices: Span.between(first, mesh.points.len()) })
+}
+
+pub fn Mesh.ribbon(mut mesh: Mesh, spine: Span, lo: f64, hi: f64) -> Span {
+    let first = mesh.points.len()
+    for i in 0..spine.count {
+        mesh.points.push(mesh.sections[spine.first + i].edge(lo))
+    }
+    for i in 0..spine.count {
+        mesh.points.push(mesh.sections[spine.first + spine.count - 1 - i].edge(hi))
+    }
+    Span.between(first, mesh.points.len())
+}
+
+@repr(C) @derive(Copy)
+pub struct Line {
+    pub start: Point = Point {}
+    pub end: Point = Point {}
+}
+
+@repr(C) @derive(Copy)
+pub struct Impact {
+    pub point: Point = Point {}
+    pub progress: f64 = -1.0
+    pub scale: f64 = 1.0
+    pub width: f64 = 0.0
+    pub rays: [Line; 5] = [Line {}; 5]
+}
+
+pub fn Impact.new(hit: Smack, time: f64, scale: f64) -> Impact {
+    let progress = hit.impact(time)
+    let out = Impact { point: hit.target.point, progress, scale }
+    if progress >= 0.0 && progress < 1.0 {
+        let angles: [f64; 5] = [0.42, 1.32, 2.4, 3.64, 5.5]
+        out.width = 2.4 * (1.0 - progress)
+        for i in 0..angles.len() {
+            let ray = Point.unit(angles[i])
+            out.rays[i] = Line {
+                start: ray.scale(9.0 + 22.0 * progress)
+                end: ray.scale(20.0 + 11.0 * progress)
+            }
+        }
+    }
+    out
+}

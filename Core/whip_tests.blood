@@ -1,0 +1,39 @@
+namespace cfx
+
+test "lash reaches release then carries through to the long side" {
+    let pose = Pose { style: .Whip, power: 1.0 }
+    let sections: Vec<Section> = []
+    for portrait in [false, true] {
+        let w = if portrait { 900.0 } else { 1440.0 }
+        let h = if portrait { 1440.0 } else { 900.0 }
+        pose.motion = Motion { size: Size { width: w, height: h }, amount: 1.0, tip: point(20.0, 30.0) }
+        for p in [Point {}, point(w, h), point(w * 0.1, h * 0.1)] {
+            pose.hit = Smack { target: Target.at(p) }
+            pose.time = CONTACT
+            let _ = whip_spine(pose, mut sections)
+            assert sections[sections.len() - 1].center.sub(p).length() < 0.001
+            pose.time = 0.29
+            let _ = whip_spine(pose, mut sections)
+            let extent = sections[sections.len() - 1].center.sub(sections[0].center)
+            let fraction = if portrait { extent.y / h } else { extent.x / w }
+            assert (fraction - 0.80).abs() < 0.001
+        }
+    }
+}
+
+test "charge illuminates the braid, parked whip retains only its grip" {
+    let mesh = Mesh.new()
+    let pose = Pose { style: .Whip, power: 0.7 }
+    pose.motion = Motion { size: Size { width: 640.0, height: 360.0 }, amount: 1.0, tip: point(450.0, 220.0) }
+    let charged = whip(pose, mut mesh)
+    assert charged.extended && charged.highlight.count > 20
+    assert mesh.patches[0].feature == .Lash
+    for patch in mesh.patches { assert patch.vertices.first + patch.vertices.count <= mesh.points.len() }
+    pose.motion.amount = 0.0
+    pose.power = 0.0
+    mesh.clear()
+    let parked = whip(pose, mut mesh)
+    assert !parked.extended && parked.highlight.count == 0
+    assert mesh.patches[0].feature == .Grip
+    assert mesh.sections[mesh.sections.len() - 1].roll.abs() < 0.001
+}

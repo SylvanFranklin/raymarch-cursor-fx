@@ -1,0 +1,262 @@
+namespace cfx
+
+@repr(C) @derive(Copy)
+pub struct Whip {
+    pub bounds: Rect = Rect {}
+    pub scale: f64 = 1.0
+    pub pommel: Line = Line {}
+    pub knot: Line = Line {}
+    pub tassels: [Quadratic; 3] = [Quadratic {}; 3]
+    pub highlight: Span = Span {}
+    pub tension: f64 = 0.0
+    pub extended: bool = false
+}
+
+priv fn swing(age: f64, arc: f64, lag: f64) -> f64 {
+    let release = age - CONTACT
+    let windup = smooth(age / (0.068 + 0.036 * lag))
+        * (1.0 - smooth((age - 0.074 - 0.035 * lag) / 0.071))
+    let follow = smooth((release - 0.035 * lag) / 0.10)
+        * (1.0 - smooth((release - 0.11 - 0.06 * lag) / 0.18))
+    let rebound = smooth((release - 0.20 - 0.045 * lag) / 0.11)
+        * (1.0 - smooth((release - 0.31 - 0.035 * lag) / 0.15))
+    arc * (windup - 0.62 * follow + 0.18 * rebound)
+}
+
+// When charged, gather the leather into a loop overhead. The wrist drives
+// out first, then successive parts unwind toward the release point.
+@derive(Copy)
+priv struct Coil {
+    size: Size
+    collar: Point
+    forward: Point
+    high: Point
+    low: Point
+    loose_end: Point
+}
+
+priv fn Coil.new(size: Size, collar: Point, forward: Point, time: f64) -> Coil {
+    let w = size.width
+    let h = size.height
+    Coil {
+        size, collar, forward
+        high: point(w * 0.36, h * (0.81 + 0.015 * (time * 8.0).sin()))
+        low: point(w * 0.32, h * (0.34 + 0.018 * (time * 8.0 - 1.0).sin()))
+        loose_end: point(w * (0.34 + 0.02 * (time * 9.0).sin()), h * (0.55 + 0.03 * (time * 10.0).sin()))
+    }
+}
+
+priv fn Coil.at(c: Coil, t: f64) -> Point {
+    let w = c.size.width
+    let h = c.size.height
+    if t < 0.34 {
+        return cubic(c.collar, c.collar.add(c.forward.scale(0.30 * h)),
+            c.high.sub(point(w * 0.19, 0.0)), c.high, t / 0.34)
+    }
+    if t < 0.72 {
+        let offset = point(w * 0.29, 0.0)
+        return cubic(c.high, c.high.add(offset), c.low.add(offset), c.low, (t - 0.34) / 0.38)
+    }
+    cubic(c.low, c.low.sub(point(0.26 * w, 0.0)), point(0.10 * w, 0.72 * h), c.loose_end, (t - 0.72) / 0.28)
+}
+
+@derive(Copy)
+priv struct Station {
+    center: Point
+    distance: f64
+}
+
+// Uniform spacing by distance keeps the binding and plaits continuous
+// around tight bends, independent of the sampling density of the cast.
+priv fn resample(stations: [Station], scale: f64, mut sections: Vec<Section>) {
+    let handle = stations[1].distance
+    let total = stations[stations.len() - 1].distance
+    let n = (total / 2.0).max(1.0).to_u64()
+    let index: u64 = 1
+    sections.reserve(n + 1)
+    for i in 0..=n {
+        let d = total * i.to_f64() / n.to_f64()
+        while index < stations.len() - 1 && stations[index].distance < d { index += 1 }
+        let a = stations[index - 1]
+        let b = stations[index]
+        let tangent = b.center.sub(a.center).direction(0.0001)
+        let t = clamp((d - handle) / (total - handle).max(1.0))
+        let grip = 10.5 + 1.4 * smooth((d - handle + 40.0) / 36.0)
+        let radius = if d < handle { grip } else { 1.6 + 7.5 * (1.0 - t).pow(1.55) }
+        radius += 2.7 * (1.0 - smooth(((d - handle).abs() - 5.0) / 5.0))
+        radius -= 0.9 * smooth((t - 0.86) / 0.07)
+        sections.push(Section {
+            center: a.center.add(tangent.scale(d - a.distance))
+            tangent, radius: radius * scale, roll: d - handle
+        })
+    }
+}
+
+pub fn whip_spine(pose: Pose, mut sections: Vec<Section>) -> Whip {
+    sections.clear()
+    let m = pose.motion
+    let time = pose.time
+    let power = clamp(pose.power)
+    let hit = pose.hit
+    let age = if hit.target.present { (time - hit.start).max(0.0) } else { 0.0 }
+    let phase = hit.phase(time, 0.0, 1.0)
+    let click = if hit.target.present { hit.target.point } else { m.tip }
+    let impact = hit.impact(time)
+    let w = m.size.width
+    let h = m.size.height
+    let scale = (w.min(h) / 480.0).min(1.0)
+    let release = age - CONTACT
+    let tension = power * (1.0 - smooth((release - 0.05) / 0.16))
+    let carry = power * smooth(release / 0.09) * (1.0 - smooth((release - 0.13) / 0.28))
+
+    // Rotate the rigid handle around its butt, inside the lower third. On a
+    // full cast, momentum carries the lash to 90% of the longer screen axis.
+    let root = point(0.10 * w, 0.10 * h)
+    let handle = (w * 0.16).min(h * 0.18).min(196.0)
+    let aim = m.tip.lerp(click, phase.strike)
+    let axis = aim.sub(root)
+    let reach = axis.length()
+    let arc = (0.37 * h / reach.max(1.0)).min(0.61)
+    let cast = if w >= h {
+        point(0.90 * w, click.y.min(0.82 * h).max(0.22 * h))
+    } else {
+        point(click.x.min(0.82 * w).max(0.22 * w), 0.90 * h)
+    }
+    let cast_angle = cast.sub(root).angle()
+    let heading = axis.y.atan2(axis.x.max(handle * 0.6))
+    let cocked = 1.18 + 0.016 * (time * 25.0).sin()
+    let lift = power * (1.0 - smooth(age / 0.13))
+    let angle = (heading + swing(age, arc, 0.0)) * (1.0 - lift) + cocked * lift
+    let forward = Point.unit((angle * (1.0 - carry) + cast_angle * carry).clamp(-0.24, 1.65))
+    let collar = root.add(forward.scale(handle))
+    let gap = (reach * 0.36).min(52.0 * (1.0 - phase.strike) + 82.0 * phase.windup + 46.0 * phase.recoil)
+    let tip = root.add(Point.unit(axis.angle() + swing(age, arc, 1.0)).scale(reach - gap))
+    let span = tip.sub(collar).length()
+    let width = (span * 0.15).min(64.0) * (1.0 - 0.48 * phase.strike)
+    let sweep = clamp(age / CONTACT)
+    let center = 0.53 + 0.42 * sweep * sweep - 0.42 * smooth((age - 0.22) / 0.29)
+    let loop_amount = 1.0 - smooth((age - 0.125) / 0.055) + smooth((age - 0.26) / 0.34)
+    let curl = loop_amount * (1.0 - m.speed * 0.66 * (1.0 - phase.windup)) * (1.0 + 0.42 * phase.windup)
+        * (1.0 - smooth(power / 0.35) * (1.0 - smooth(age / CONTACT)))
+    let wave = 0.9 + 0.1 * (time * 1.8).sin()
+    let overlap = smooth((loop_amount - 0.45) / 0.45) * smooth((span - 30.0) / 80.0)
+    let direction = Point.unit(heading)
+    let along = tip.sub(collar).dot(forward)
+    let turn = forward.normal().scale(handle * smooth(0.65 - along / handle.max(1.0)))
+    let lead = collar.add(forward.scale((span * 0.33).max(handle * 0.36))).add(turn.scale(0.30))
+    let tail = tip.sub(direction.scale((span * 0.30).max(handle * 0.30))).add(turn)
+    let coil = Coil.new(m.size, collar, forward, time)
+
+    let visible = smooth(m.amount).max(phase.strike)
+    let extent = span.max(w.max(h) * tension.max(carry))
+    let count = (visible * (extent / 2.0).max(100.0)).max(1.0).to_u64()
+    let stations: Vec<Station> = Vec.with_capacity(count + 2)
+    stations.push(Station { center: root, distance: 0.0 })
+    stations.push(Station { center: collar, distance: handle })
+    let bounds = Rect.at(root).union(Rect.at(collar))
+    for i in 1..=count {
+        let t = i.to_f64() / count.to_f64()
+        let u = (t - center) * span / width.max(1.0)
+        let envelope = smooth(t / 0.24) * smooth((1.0 - t) / 0.15)
+        let fold = width * curl * (-0.5 * u * u).exp() * envelope
+        let bow = square((std.f64.PI * t).sin())
+        let y = -0.84 * width * wave * bow * (1.0 - phase.strike)
+        y += 2.25 * fold * wave
+        y += width * (t * 8.0 - time * 2.0).sin() * 0.22 * t * (1.0 - phase.strike)
+        y -= width * phase.recoil * (7.0 * t - 11.0 * age).sin() * t
+        let p = cubic(collar, lead, tail, tip, t)
+        p = p.sub(direction.scale(2.35 * u * fold * overlap)).add(direction.normal().scale(y))
+        let pull = power * (1.0 - smooth((age - 0.09 * t) / (CONTACT - 0.09 * t)))
+        if pull > 0.0 { p = p.lerp(coil.at(t), pull) }
+        if carry > 0.0 { p = p.lerp(collar.lerp(cast, t), carry) }
+        p = collar.lerp(p, visible)
+        let previous = stations[i]
+        stations.push(Station { center: p, distance: previous.distance + p.sub(previous.center).length() })
+        bounds.include(p)
+    }
+    if impact >= 0.0 && impact < 1.0 { bounds.include(click) }
+    resample(stations, scale, mut sections)
+    Whip { bounds: bounds.padded(78.0), scale, tension }
+}
+
+// Short, overlapping leather pieces keep the over-under crossing visible.
+// Each patch holds either a closed band, two binding strokes, or a pair of
+// quadratic strands (the dark weave and the offset highlight).
+priv fn leather(mut mesh: Mesh, start: u64, end: u64, grip: bool) {
+    let spine = Span.between(if start == 0 { 0 } else { start - 1 }, end + 1)
+    let lower: [f64; 5] = [-1.0, -0.78, -0.45, 0.08, 0.42]
+    let upper: [f64; 5] = [1.0, 0.9, 0.78, 0.65, 0.57]
+    for i in 0..lower.len() {
+        let vertices = mesh.ribbon(spine, lower[i], upper[i])
+        mesh.patches.push(Patch { feature: if grip { .Grip } else { .Lash }, shade: i.to_u32(), vertices })
+    }
+    for i in start..end {
+        let s = mesh.sections[i]
+        if s.radius <= 2.1 { continue }
+        let binding = s.roll.abs() < 9.0
+        if binding || (s.roll < -10.0 && s.roll > -17.0) || (i >= 5 && i <= 9) {
+            let first = mesh.points.len()
+            mesh.points.push(s.edge(-0.95))
+            mesh.points.push(s.edge(0.95))
+            mesh.points.push(s.edge(-0.15))
+            mesh.points.push(s.edge(0.72))
+            mesh.patch(if binding { .Binding } else { .Trim }, 0, first)
+        } else if i % 2 == 0 {
+            for j in 0..2 {
+                let side = if j == 0 { -1.0 } else { 1.0 }
+                let first = mesh.points.len()
+                let a = s.edge(side * 0.92).sub(s.tangent.scale(s.radius * 0.53))
+                let control = s.edge(side * 0.6)
+                let shift = s.tangent.scale(1.1)
+                mesh.points.push(a)
+                mesh.points.push(control)
+                mesh.points.push(s.center)
+                mesh.points.push(a.add(shift))
+                mesh.points.push(control.add(shift))
+                mesh.points.push(s.center.add(shift))
+                mesh.patch(if grip { .GripWeave } else { .LashWeave }, j.to_u32(), first)
+            }
+        }
+    }
+}
+
+pub fn whip(pose: Pose, mut mesh: Mesh) -> Whip {
+    let out = whip_spine(pose, mut mesh.sections)
+    let butt = mesh.sections[0]
+    out.pommel = Line { start: butt.center, end: butt.center.add(butt.tangent.scale(7.0 * out.scale)) }
+    let last = mesh.sections.len() - 1
+    let collar: u64 = 0
+    while collar < last && mesh.sections[collar].roll < 0.0 { collar += 1 }
+    mesh.points.reserve((last + 1) * 18)
+    mesh.patches.reserve((last + 1) * 2)
+    // The grip stays in front, even when the cursor passes right over it.
+    for grip in [false, true] {
+        let start = if grip { 0 } else { collar }
+        let end = if grip { collar } else { last }
+        while start < end {
+            let next = std.num.min(start + 22, end)
+            leather(mut mesh, start, next, grip)
+            start = next
+        }
+    }
+    if collar >= last { return out }
+    out.extended = true
+    let tip = mesh.sections[last]
+    let knot = mesh.sections[if last >= 7 { last - 7 } else { 0 }]
+    out.knot = Line { start: knot.center, end: knot.center.add(knot.tangent.scale(2.0)) }
+    for i in 0..out.tassels.len() {
+        let spread = (i.to_f64() - 1.0) * 2.4
+        out.tassels[i] = Quadratic {
+            start: knot.center
+            control: tip.center.sub(tip.tangent.scale(6.0))
+            end: tip.center.add(tip.tangent.normal().scale(spread))
+        }
+    }
+    if out.tension > 0.0 {
+        let first = mesh.points.len()
+        let head = collar + ((last - collar).to_f64() * clamp(pose.power)).to_u64()
+        for i in collar..=head { mesh.points.push(mesh.sections[i].edge(0.75)) }
+        out.highlight = Span.between(first, mesh.points.len())
+    }
+    out
+}

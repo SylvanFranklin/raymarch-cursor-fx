@@ -1,0 +1,209 @@
+namespace cfx
+
+@repr(C) @derive(Copy)
+pub struct Entry {
+    pub edge: Point
+    pub inward: Point
+}
+
+// Project along the eased normal. Clamping to the screen would pin an arm
+// to one point throughout each corner arc.
+pub fn Perimeter.entry(path: Perimeter, position: f64) -> Entry {
+    let span = (path.size.short_side() * 0.5).min(340.0)
+    let inward = path.inward(position, span)
+    Entry { edge: path.at(position).add(inward.scale(RADIUS)), inward }
+}
+
+@repr(C) @derive(Copy)
+pub struct Limb {
+    pub spine: Span = Span {}
+    pub outline: Span = Span {}
+    pub wash: Span = Span {}
+    pub cups: Span = Span {}
+    pub bounds: Rect = Rect {}
+}
+
+@repr(C) @derive(Copy)
+pub struct Octopus {
+    pub head: Point = Point {}
+    pub angle: f64 = 0.0
+    pub peek: f64 = 0.0
+    pub followers: u64 = 0
+    pub count: u64 = 0
+    pub limbs: [Limb; 8] = [Limb {}; 8]
+}
+
+@derive(Copy)
+priv struct Curl {
+    target: Point
+    radius: f64
+    sweep: f64
+}
+
+// Keep the entire resting curl away from the pointer. At contact the last
+// segment uncoils straight toward the click, landing tip first.
+priv fn follow(root: Point, aim: Point, k: f64, phase: f64, speed: f64, hit: Phase) -> Curl {
+    let reach = aim.sub(root)
+    let gap = 92.0 + 22.0 * k + 9.0 * phase.sin() + 15.0 * speed
+    let rest = (reach.length() * 0.56).min(gap + 32.0 * hit.windup + 17.0 * hit.recoil)
+    let setback = rest * (1.0 - hit.strike) + (reach.length() * 0.35).min(38.0) * hit.strike
+    Curl {
+        target: aim.sub(reach.scale(setback / reach.length().max(1.0)))
+        radius: (28.0 + 5.0 * k + 3.0 * phase.sin() + 9.0 * hit.windup) * (1.0 - hit.strike)
+        sweep: 2.52 + 0.68 * (phase * 0.83).cos() - speed
+    }
+}
+
+priv fn wander(entry: Entry, motion: Motion, phase: f64, scale: f64) -> Curl {
+    let depth = 202.0 + 90.0 * (phase * 0.39).sin() + 48.0 * (phase * 0.71).cos()
+    let drift = 84.0 * (phase * 0.34).sin() + 53.0 * (phase * 0.61).cos()
+    let p = entry.edge.add(entry.inward.scale(depth).add(entry.inward.normal().scale(drift)).scale(scale))
+    p.x = p.x.max(48.0).min(motion.size.width - 48.0)
+    p.y = p.y.max(48.0).min(motion.size.height - 48.0)
+    let clearance = smooth((p.sub(motion.tip).length() - 135.0) / 115.0)
+    let target = p.lerp(entry.edge, 0.72 * (1.0 - clearance))
+    let space = smooth((target.sub(motion.tip).length() - 60.0) / 65.0)
+    Curl {
+        target
+        radius: 23.0 + 9.0 * (phase * 0.9).sin()
+        sweep: 0.4 + space * (2.65 + 1.66 * (phase * 0.63).sin())
+    }
+}
+
+priv const CURL_STEPS: u64 = 32
+
+@derive(Copy)
+priv struct Tentacle {
+    root: Point
+    inward: Point
+    aim: Point
+    side: f64
+    phase: f64
+    fraction: f64
+    bow: f64
+    hit: Phase
+    curl: Curl
+}
+
+priv fn Tentacle.trace(arm: Tentacle, mut sections: Vec<Section>) -> Span {
+    let first = sections.len()
+    let axis = arm.curl.target.sub(arm.root)
+    let direction = axis.direction(1.0)
+    let lateral = direction.normal().scale(-arm.side)
+    let length = axis.length()
+    let count = (length / 3.0).max(36.0).to_u64()
+    let across = arm.inward.dot(lateral)
+    let hit = arm.hit
+    sections.reserve(count + 1 + CURL_STEPS)
+    for j in 0..=count {
+        let t = j.to_f64() / count.to_f64()
+        let envelope = square((std.f64.PI * t).sin())
+        let wave = (t * (5.0 + length / 55.0).min(26.0) - arm.phase).sin()
+        let turn = lateral.scale(across * (length * 0.45).min(100.0) * 4.0 * t * (1.0 - t) * (1.0 - t))
+        let wobble = envelope * (wave * (length * 0.091).min(27.0) + 10.0 * (arm.phase * 0.53).sin())
+        let whip = envelope * t * (68.0 * hit.windup - 26.0 * hit.strike + 32.0 * hit.recoil)
+        let offset = lateral.scale(arm.curl.radius * smooth(t) + wobble * (1.0 - 0.8 * hit.strike) + whip)
+            .add(direction.normal().scale(arm.bow * envelope))
+        let center = arm.root.add(axis.scale(t).add(turn).add(offset).scale(arm.fraction))
+        sections.push(Section { center, radius: 0.0 })
+    }
+    for j in 1..=CURL_STEPS {
+        let t = j.to_f64() / CURL_STEPS.to_f64()
+        let angle = arm.curl.sweep * t
+        let curl = lateral.scale(angle.cos()).add(direction.scale(angle.sin()))
+            .scale(arm.curl.radius * (1.0 - 0.36 * t * t))
+        let flick = arm.aim.sub(arm.curl.target).scale(t * hit.strike)
+        let center = arm.root.add(axis.add(curl).add(flick).scale(arm.fraction))
+        sections.push(Section { center, radius: 0.0 })
+    }
+    Span.between(first, sections.len())
+}
+
+priv fn Tentacle.shape(arm: Tentacle, mut mesh: Mesh) -> Limb {
+    let spine = arm.trace(mut mesh.sections)
+    let last = spine.first + spine.count - 1
+    let thickness = (mesh.sections[last - CURL_STEPS].center.sub(arm.root).length() / 66.0).min(1.0)
+    let distance = 0.0
+    let bounds = Rect.at(arm.root)
+    let previous = arm.root
+    let first_cup = mesh.cups.len()
+    for j in 0..spine.count {
+        let i = spine.first + j
+        let s = mesh.sections[i]
+        let before = mesh.sections[if j == 0 { i } else { i - 1 }].center
+        let after = mesh.sections[std.num.min(last, i + 1)].center
+        distance += s.center.sub(before).length()
+        let t = j.to_f64() / (spine.count - 1).to_f64()
+        s.radius = (1.0 + 8.5 * (1.0 - t).pow(0.86)) * thickness
+        s.tangent = after.sub(before).direction(0.001)
+        s.roll = (distance / 54.0).sin()
+        mesh.sections[i] = s
+        bounds.include(s.center)
+        if s.radius > 2.6 && s.center.sub(previous).length() > s.radius * 1.3 {
+            let r = s.radius * (0.31 + 0.08 * s.roll)
+            mesh.cups.push(Cup { center: s.edge(-0.43 + 0.24 * s.roll), a: r, b: r })
+            previous = s.center
+        }
+    }
+    let outline = mesh.ribbon(spine, -1.0, 1.0)
+    let start = mesh.points.len()
+    for i in 0..spine.count { mesh.points.push(mesh.sections[spine.first + i].edge(-1.0)) }
+    for i in 0..spine.count {
+        let s = mesh.sections[last - i]
+        mesh.points.push(s.edge(0.23 + 0.64 * s.roll))
+    }
+    Limb {
+        spine, outline
+        wash: Span.between(start, mesh.points.len())
+        cups: Span.between(first_cup, mesh.cups.len())
+        bounds: bounds.padded(14.0)
+    }
+}
+
+pub fn octopus(m: Motion, time: f64, smack: Smack, mut mesh: Mesh) -> Octopus {
+    let path = Perimeter.new(m.size)
+    let amount = smooth(m.amount)
+    let head = path.entry(m.position)
+    let out = Octopus {
+        head: head.edge
+        angle: head.inward.angle() - std.f64.HALF_PI + 0.09 * (time * 0.83).sin()
+        peek: amount * (116.0 + 31.0 * (time * 0.91).sin() + 10.0 * (time * 1.57).sin())
+    }
+    let scale = (m.size.short_side() / 780.0).min(1.0)
+    let tide = (time * 0.246).sin()
+    let bend = m.guide().bend
+    for i in 0..out.limbs.len() {
+        let k = i.to_f64()
+        let side = if i % 2 == 0 { 1.0 } else { -1.0 }
+        let phase = time * (1.12 + k * 0.147) + 4.17 * k
+        let pulse = (phase * 0.44).sin() + 0.48 * (phase * 0.73).sin()
+        let presence = 0.55 + tide * 1.52 + pulse + (4.0 - k) * 0.11
+        let visible = if i == 0 { 1.0 } else { smooth(presence * (if i == 1 { 1.8 } else { 1.0 })) }
+        let fraction = visible * amount
+        let hit = Phase {}
+        let aim = m.tip
+        if i < 2 && smack.target.present {
+            hit = smack.phase(time, k * 0.055, smooth((visible - 0.65) / 0.25))
+            aim = m.tip.lerp(smack.target.point, hit.strike)
+            fraction += (1.0 - fraction) * hit.strike
+        }
+        if fraction <= 0.0 { continue }
+        let spacing = 110.0 + 141.0 * (i / 2).to_f64() + 23.0 * (phase * 0.32).sin()
+        let entry = path.entry(m.position + side * spacing * scale)
+        let root = entry.edge.sub(entry.inward.scale(24.0))
+        let curl = if i < 2 {
+            out.followers += 1
+            follow(root, aim, k, phase, m.speed, hit)
+        } else {
+            wander(entry, m, phase, scale)
+        }
+        let arm = Tentacle {
+            root, aim, side, phase, fraction, hit, curl
+            inward: entry.inward
+            bow: if i < 2 { 0.45 * bend } else { 0.0 }
+        }
+        out.limbs[out.count] = arm.shape(mut mesh)
+        out.count += 1
+    }
+    out
+}

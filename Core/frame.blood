@@ -1,0 +1,105 @@
+namespace cfx
+
+/// Projection from a simulated scene to a drawing. A still renderer may also
+/// supply a local Arm, or a cane root/target pair, directly.
+@repr(C) @derive(Copy)
+pub struct Layout {
+    pub pose: Pose = Pose {}
+    pub root: Point = Point {}
+    pub target: Point = Point {}
+    pub angle: f64 = 0.0
+    pub arm: Arm = Arm {}
+    pub area: Rect = Rect {}
+}
+
+pub fn Pose.layout(pose: Pose) -> Layout {
+    let m = pose.motion
+    let out = Layout { pose }
+    if pose.style == .CandyCane {
+        out.root = Perimeter.new(m.size).at(m.position)
+        out.target = cane_target(m, out.root)
+    } else if pose.style == .Tentacle || pose.style == .Coral {
+        let guide = m.guide()
+        let phase = pose.hit.phase(pose.time, 0.0, 1.0)
+        out.root = guide.anchor
+        out.target = guide.center.lerp(pose.hit.target.point, phase.strike)
+        let axis = out.target.sub(guide.anchor)
+        out.angle = axis.angle()
+        out.arm = Arm {
+            reach: axis.length() - 96.0
+            time: pose.time
+            speed: m.speed
+            bend: guide.bend
+            snake: pose.style == .Coral
+            phase
+        }
+        out.area = guide.area(pose.hit.target)
+    }
+    out
+}
+
+@repr(C) @derive(Copy)
+pub struct Counts {
+    pub sections: u64 = 0
+    pub points: u64 = 0
+    pub cups: u64 = 0
+    pub patches: u64 = 0
+}
+
+@repr(C) @derive(Copy)
+pub struct Frame {
+    pub counts: Counts = Counts {}
+    pub tip: Tip = Tip {}
+    pub octopus: Octopus = Octopus {}
+    pub whip: Whip = Whip {}
+    pub cane: Cane = Cane {}
+    pub impact: Impact = Impact {}
+    pub regions: [Rect; 10] = [Rect {}; 10]
+    pub region_count: u64 = 0
+}
+
+priv fn Frame.include(mut frame: Frame, r: Rect) {
+    frame.regions[frame.region_count] = r
+    frame.region_count += 1
+}
+
+/// Sample deterministically. No button, sound or flight state is consumed here.
+pub fn Layout.sample(layout: Layout, mut mesh: Mesh) -> Frame {
+    mesh.clear()
+    let pose = layout.pose
+    let hit = pose.hit
+    let time = pose.time
+    let scale = if pose.style == .Whip { 1.55 + clamp(pose.power) * 0.82 } else { 1.0 }
+    let out = Frame { impact: Impact.new(hit, time, scale) }
+    match pose.style {
+        .Tentacle | .Coral => {
+            out.tip = layout.arm.shape(mut mesh)
+            out.include(layout.area)
+        }
+        .Octopus => {
+            let body = octopus(pose.motion, time, hit, mut mesh)
+            out.octopus = body
+            out.include(Rect.at(body.head).padded(180.0))
+            if out.impact.progress >= 0.0 && out.impact.progress <= 1.0 {
+                out.include(Rect.at(out.impact.point).padded(36.0))
+            }
+            for i in 0..body.count { out.include(body.limbs[i].bounds) }
+        }
+        .Whip => {
+            out.whip = whip(pose, mut mesh)
+            out.include(out.whip.bounds)
+        }
+        .CandyCane => {
+            out.cane = cane(layout.root, layout.target, time, hit, mut mesh)
+            out.include(out.cane.bounds)
+        }
+        .Flock => {}
+    }
+    out.counts = Counts {
+        sections: mesh.sections.len()
+        points: mesh.points.len()
+        cups: mesh.cups.len()
+        patches: mesh.patches.len()
+    }
+    out
+}

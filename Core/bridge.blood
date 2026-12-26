@@ -69,3 +69,55 @@ pub fn flock_sample(f: Flock, mut out: [BirdPose]) -> u64 {
     }
     count
 }
+
+@export("cfx_v1_perimeter")
+pub fn perimeter(size: Size, position: f64, mut entry: Entry) -> f64 {
+    let path = Perimeter.new(size)
+    entry = path.entry(position)
+    path.length
+}
+
+@export("cfx_v1_neck")
+pub fn neck_profile(length: f64, time: f64, snake: bool, d: f64, mut neck: Neck) -> f64 {
+    neck = Neck.new(length, time, snake)
+    neck.offset(d)
+}
+
+@export("cfx_v1_layout")
+pub fn layout(pose: Pose, mut out: Layout) {
+    out = pose.layout()
+}
+
+// On insufficient capacity, publish the exact sizes without touching any
+// output slice. Retry this pure sample with larger buffers, never the tick.
+@export("cfx_v1_sample")
+pub fn sample(
+    plan: Layout, mut frame: Frame, mut sections: [Section], mut points: [Point],
+    mut cups: [Cup], mut patches: [Patch],
+) -> bool {
+    let mesh = Mesh.new()
+    frame = plan.sample(mut mesh)
+    if sections.len() < mesh.sections.len() || points.len() < mesh.points.len() ||
+        cups.len() < mesh.cups.len() || patches.len() < mesh.patches.len() {
+        return false
+    }
+    let _ = sections.copy_from(mesh.sections)
+    let _ = points.copy_from(mesh.points)
+    let _ = cups.copy_from(mesh.cups)
+    let _ = patches.copy_from(mesh.patches)
+    true
+}
+
+@export("cfx_v1_glitch_frame")
+pub fn glitch_frame(g: Glitch, time: f64, mut duration: f64) -> i32 {
+    duration = g.duration()
+    g.frame(time)
+}
+
+@export("cfx_v1_glitch_sample")
+pub fn glitch_sample(g: Glitch, time: f64, mut out: [Strip]) -> u64 {
+    let strips: Vec<Strip> = []
+    g.sample(time, mut strips)
+    if strips.len() <= out.len() { let _ = out.copy_from(strips) }
+    strips.len()
+}

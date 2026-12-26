@@ -1,0 +1,22 @@
+namespace cfx
+
+test "sampling is repeatable after a short output buffer" {
+    let pose = Pose { style: .Tentacle, time: 3.5 }
+    pose.motion = Motion { size: Size { width: 1200.0, height: 900.0 }, tip: point(320.0, 500.0), amount: 1.0 }
+    let plan = pose.layout()
+    let frame = Frame {}
+    let sections: Vec<Section> = []
+    let points = [point(-123.0, -321.0)]
+    let cups: Vec<Cup> = []
+    let patches: Vec<Patch> = []
+    assert !sample(plan, mut frame, mut sections, mut points, mut cups, mut patches)
+    assert points[0].x == -123.0 && frame.counts.points > 1
+    let n = frame.counts
+    let storage = Vec.filled(n.points, Point {})
+    sections = Vec.filled(n.sections, Section { center: Point {}, radius: 0.0 })
+    cups = Vec.filled(n.cups, Cup { center: Point {}, a: 0.0, b: 0.0 })
+    patches = Vec.filled(n.patches, Patch { feature: .Skin, shade: 0, vertices: Span {} })
+    assert sample(plan, mut frame, mut sections, mut storage, mut cups, mut patches)
+    assert sections[n.sections - 1].center.sub(frame.tip.center).length() == 0.0
+    assert frame.counts.points == n.points && patches[0].vertices.count == n.sections * 2
+}

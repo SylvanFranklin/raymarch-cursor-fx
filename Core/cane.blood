@@ -1,0 +1,95 @@
+namespace cfx
+
+@repr(C) @derive(Copy)
+pub struct Cane {
+    pub tip: Point = Point {}
+    pub angle: f64 = 0.0
+    pub length: f64 = 0.0
+    pub radius: f64 = 0.0
+    pub end: f64 = 0.0
+    pub width: f64 = 0.0
+    pub bounds: Rect = Rect {}
+    pub stars: [Span; 3] = [Span {}; 3]
+    pub star_width: f64 = 0.0
+    pub burst: Point = Point {}
+}
+
+// Leave room for the hook at rest. The strike still reaches the raw click.
+pub fn cane_target(m: Motion, root: Point) -> Point {
+    let margin = (m.size.width / 2.0).min(108.0)
+    let low = 1.0 - smooth((m.tip.y - 50.0) / 110.0)
+    let hover = point((m.tip.x - 60.0 * low).min(m.size.width - 24.0).max(margin), m.tip.y.max(132.0))
+    root.lerp(hover, smooth(m.amount))
+}
+
+// Follow the arc length around the hook, then back along the short tip.
+priv fn Cane.at(c: Cane, s: f64, offset: f64) -> Point {
+    let arc = std.f64.PI * c.radius
+    if s < 0.0 { return point(c.end + s, 2.0 * c.radius + offset) }
+    if s > arc { return point(c.end - (s - arc), -offset) }
+    let angle = s / c.radius
+    point(c.end + (c.radius + offset) * angle.sin(), c.radius + (c.radius + offset) * angle.cos())
+}
+
+priv fn Cane.stripes(c: Cane, mut mesh: Mesh) {
+    let w = c.width
+    let cap = std.f64.PI * c.radius + c.end - 1.55 * w
+    let start = cap
+    while start > -c.length - c.end - 4.0 * w {
+        let width = if start == cap { 3.3 * w } else { 2.05 * w }
+        let first = mesh.points.len()
+        for i in 0..=24 {
+            let y = (if i <= 12 { i.to_f64() - 6.0 } else { 18.0 - i.to_f64() }) * w / 4.0
+            let s = start + y * 0.74 + (if i <= 12 { 0.0 } else { width })
+            mesh.points.push(c.at(s, y))
+        }
+        mesh.patch(.Stripe, 0, first)
+        start -= 4.25 * w
+    }
+}
+
+priv fn Cane.scatter(mut c: Cane, mut mesh: Mesh, progress: f64, click: Point) {
+    c.burst = click
+    c.bounds = c.bounds.union(Rect.at(click).padded(64.0))
+    let distance = 20.0 + 31.0 * progress * (2.0 - progress)
+    let scale = (0.7 + 0.3 * smooth(progress / 0.18)) * (1.0 - smooth((progress - 0.35) / 0.65))
+    c.star_width = 2.0 * scale
+    let angles: [f64; 3] = [2.45, 3.85, 5.22]
+    let sizes: [f64; 3] = [11.0, 6.5, 9.0]
+    for j in 0..angles.len() {
+        let first = mesh.points.len()
+        let center = Point.unit(angles[j]).scale(distance)
+        for i in 0..10 {
+            let angle = i.to_f64() * std.f64.PI / 5.0 + angles[j] + progress * 0.75
+            let r = sizes[j] * scale * (if i % 2 == 0 { 1.0 } else { 0.48 })
+            mesh.points.push(center.add(Point.unit(angle).scale(r)))
+        }
+        c.stars[j] = Span.between(first, mesh.points.len())
+    }
+}
+
+pub fn cane(root: Point, target: Point, time: f64, hit: Smack, mut mesh: Mesh) -> Cane {
+    let phase = hit.phase(time, 0.0, 1.0)
+    let aim = target.lerp(hit.target.point, phase.strike)
+    let axis = aim.sub(root)
+    let scale = smooth(axis.length() / 200.0)
+    let gap = scale * (88.0 * (1.0 - phase.strike) + 24.0 * phase.windup + 18.0 * phase.recoil)
+    let lift = scale * (40.0 * phase.windup + 23.0 * phase.recoil)
+    let direction = axis.direction(1.0)
+    let tip = aim.sub(direction.scale(gap)).add(direction.normal().scale(lift))
+    let delta = tip.sub(root)
+    let d = delta.length()
+    let radius = (d * 0.22).min(33.0)
+    let c = Cane {
+        tip, radius
+        angle: delta.angle() + (2.0 * radius / d.max(1.0)).asin()
+        length: (d * d - 4.0 * radius * radius).max(0.0).sqrt()
+        width: radius * 0.39
+        end: radius * 0.65
+        bounds: Rect.at(root).union(Rect.at(tip)).padded(130.0)
+    }
+    if radius > 0.5 { c.stripes(mut mesh) }
+    let progress = hit.impact(time)
+    if progress >= 0.0 && progress < 1.0 { c.scatter(mut mesh, progress, hit.target.point) }
+    c
+}

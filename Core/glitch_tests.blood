@@ -1,0 +1,26 @@
+namespace cfx
+
+test "glitch frames are deterministic, bounded and expire" {
+    let g = Glitch {
+        size: Size { width: 160.0, height: 80.0 }
+        point: point(68.0, 50.0)
+        start: 10.0, power: 1.0, contents: true
+    }
+    let a: Vec<Strip> = []
+    let b: Vec<Strip> = []
+    g.sample(9.999, mut a)
+    assert a.is_empty()
+    g.sample(10.0, mut a)
+    g.sample(10.001, mut b)
+    assert a.len() == b.len() && a.len() > 250
+    assert a[0].shift != 0.0
+    for i in 0..a.len() {
+        assert a[i].ink == b[i].ink && a[i].rect.x == b[i].rect.x && a[i].shift == b[i].shift
+        assert a[i].alpha >= 0.0 && a[i].alpha <= 1.0
+    }
+    g.sample(g.start + g.duration(), mut b)
+    assert b.is_empty()
+    g.contents = false
+    g.sample(10.0, mut a)
+    for strip in a { assert strip.shift == 0.0 }
+}

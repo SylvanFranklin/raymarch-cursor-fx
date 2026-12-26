@@ -1,0 +1,160 @@
+namespace cfx
+
+/// Measure the two final bends from the curl so they stay visible even on
+/// long reaches where the main travelling wave has faded.
+@repr(C) @derive(Copy)
+pub struct Neck {
+    pub span: f64
+    pub amplitude: f64
+}
+
+pub fn Neck.new(length: f64, time: f64, snake: bool) -> Neck {
+    let phase = time * (if snake { 2.05 } else { 1.55 })
+    let span = length.min(304.0 + 32.0 * phase.sin())
+    Neck { span, amplitude: square(span / 255.0).min(1.0) * (38.0 + 8.0 * phase.cos()) }
+}
+
+pub fn Neck.offset(neck: Neck, d: f64) -> f64 {
+    if d >= neck.span { return 0.0 }
+    let u = d / neck.span
+    -neck.amplitude * (std.f64.TAU * u).sin() * (std.f64.PI * u).sin()
+}
+
+@repr(C) @derive(Copy)
+pub struct Arm {
+    pub reach: f64 = 0.0
+    pub time: f64 = 0.0
+    pub speed: f64 = 0.0
+    pub bend: f64 = 0.0
+    pub snake: bool = false
+    pub phase: Phase = Phase {}
+}
+
+// Local +x runs from the screen edge toward the pointer or recorded click.
+pub fn Arm.spine(arm: Arm, mut sections: Vec<Section>) {
+    sections.clear()
+    let span = (arm.reach + 96.0).max(1.0)
+    let phase = arm.phase
+    let strike = phase.strike
+    let snake = arm.snake
+    let time = arm.time
+    let near = 1.0 - smooth((span - 142.0) / 155.0)
+    let pull = 128.0 + 36.0 * phase.windup + 18.0 * phase.recoil
+    let rest = -pull * (1.0 - near) + near * 28.0
+    let snout = if snake { 24.0 } else { 0.0 }
+    let end_x = rest * (1.0 - strike) - (54.0 + snout) * strike
+    let end_y = (115.0 * smooth(near * 1.6) + 24.0 * phase.windup * (1.0 - near)) * (1.0 - strike)
+    let length = (span + end_x).max(1.0)
+    let curl = (if snake { 48.0 } else { 37.0 }) + 2.0 * (time * 1.7).sin() + 8.0 * arm.speed
+    let snake_sweep = 1.85 + 1.8 * smooth((length - 112.0) / 95.0)
+    let sweep = (if snake { snake_sweep } else { 4.9 }) + 0.28 * (time * 1.3).sin() - 1.45 * arm.speed
+    let count = (length / 3.0).max(36.0).to_u64()
+    let neck = Neck.new(length, time, snake)
+    let rate = if snake { 2.25 } else { 1.45 }
+    let frequency = if snake { (6.0 + length / 120.0).min(16.0) } else { 6.4 }
+    sections.reserve(count + 77)
+    for i in 0..=count {
+        let t = i.to_f64() / count.to_f64()
+        let wave = (frequency * t - rate * time).sin() * (length * 0.083).min(55.0)
+        let bow = 6.75 * t * (1.0 - t) * (1.0 - t) * arm.bend
+        let d = (1.0 - t) * length
+        let blend = smooth(d / neck.span)
+        let curve = bow + wave * square((std.f64.PI * t).sin()) * blend + neck.offset(d)
+        let y = (end_y - curl * (1.0 - strike)) * smooth(t) + curve * (1.0 - 0.8 * strike)
+        let radius = if snake {
+            12.0 + 4.0 * smooth(1.0 - t)
+        } else {
+            11.0 + (length * 0.085).min(36.0) * (1.0 - t).pow(1.18)
+        }
+        sections.push(Section { center: point(t * length - span, y), radius })
+    }
+    for i in 1..=76 {
+        let t = i.to_f64() / 76.0
+        let angle = sweep * t * (1.0 - strike)
+        let r = curl - (curl - (if snake { 40.0 } else { 20.0 })) * smooth(t)
+        let x = end_x + r * angle.sin() + 54.0 * t * strike
+        let y = end_y + r * (strike - angle.cos())
+        let radius = if snake { 12.0 - 3.0 * smooth(t) } else { 11.0 - 8.5 * t }
+        sections.push(Section { center: point(x, y), radius })
+    }
+    // Measuring roll back from the curl prevents a deep bend from spinning
+    // the cups around the tip.
+    let distance = 0.0
+    for i in 1..=count { distance -= sections[i].center.sub(sections[i - 1].center).length() }
+    let n = sections.len()
+    for i in 0..n {
+        let before = sections[if i == 0 { 0 } else { i - 1 }].center
+        let after = sections[std.num.min(i + 1, n - 1)].center
+        distance += sections[i].center.sub(before).length()
+        sections[i].tangent = after.sub(before).direction(0.00000001)
+        sections[i].roll = 0.55 + 2.12 * (distance / (length * 0.22 + 18.0).min(85.0) + 1.0 - time * 0.84).sin()
+    }
+}
+
+priv fn surface(s: Section, angle: f64) -> Point {
+    s.edge((s.roll + angle).clamp(-std.f64.HALF_PI, std.f64.HALF_PI).sin())
+}
+
+priv fn skin(mut mesh: Mesh, shade: u32, lower: f64, upper: f64, rolling: bool) {
+    let first = mesh.points.len()
+    let count = mesh.sections.len()
+    if rolling {
+        for s in mesh.sections { mesh.points.push(surface(s, lower)) }
+        for i in 0..count { mesh.points.push(surface(mesh.sections[count - i - 1], upper)) }
+    } else {
+        let _ = mesh.ribbon(Span { count }, lower, upper)
+    }
+    mesh.patch(.Skin, shade, first)
+}
+
+// Project staggered rows onto the rolling surface. Cups turn edge-on at the
+// silhouette and disappear on the far side. Space them from the tip.
+priv fn suction_cups(mut mesh: Mesh, row: f64) {
+    let n = mesh.sections.len()
+    let previous = mesh.sections[n - 1]
+    let spacing = if row < 0.0 { 0.0 } else { 0.48 }
+    for i in 1..n {
+        let next = mesh.sections[n - 1 - i]
+        let step = next.center.sub(previous.center).length() / ((next.radius + previous.radius) * 0.455)
+        spacing += step
+        if spacing >= 1.0 && step > 0.0 {
+            spacing -= 1.0
+            let s = previous.lerp(next, 1.0 - spacing / step)
+            let angle = s.roll + row * 0.396
+            let facing = angle.cos()
+            if facing >= 0.02 && s.radius >= 4.4 {
+                let a = s.radius * 0.342
+                mesh.cups.push(Cup {
+                    center: s.edge(angle.sin() * 1.055)
+                    angle: s.tangent.angle()
+                    a, b: a * (0.24 + 0.76 * facing)
+                })
+            }
+        }
+        previous = next
+    }
+}
+
+@repr(C) @derive(Copy)
+pub struct Tip {
+    pub center: Point = Point {}
+    pub angle: f64 = 0.0
+    pub scales: Span = Span {}
+    pub tongue: Span = Span {}
+}
+
+pub fn Arm.shape(arm: Arm, mut mesh: Mesh) -> Tip {
+    arm.spine(mut mesh.sections)
+    mesh.points.reserve(mesh.sections.len() * (if arm.snake { 42 } else { 14 }))
+    skin(mut mesh, 1, -1.0, 1.0, false)
+    skin(mut mesh, 2, -0.98, 0.76, false)
+    skin(mut mesh, 3, -0.89, 0.41, false)
+    skin(mut mesh, 4, -0.72, -0.16, false)
+    if arm.snake { return coral(mut mesh, arm.time, arm.phase.strike) }
+    skin(mut mesh, 6, -0.94, 0.94, true)
+    skin(mut mesh, 5, -0.88, 0.8, true)
+    skin(mut mesh, 9, 0.46, 0.82, true)
+    suction_cups(mut mesh, -1.0)
+    suction_cups(mut mesh, 1.0)
+    Tip { center: mesh.sections[mesh.sections.len() - 1].center }
+}

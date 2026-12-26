@@ -1,0 +1,93 @@
+namespace cfx
+
+priv fn border(s: Section, ring: f64, width: f64, v: f64, side: f64) -> Point {
+    let along = 4.0 * v * v + 2.6 * v * (ring * 2.3).sin() + 0.7 * (v * 9.0 + ring).sin()
+    let taper = 0.94 + 0.22 * v * v
+    let w = width * (taper + 0.10 * (v * 7.0 + ring * 3.0).sin())
+    s.edge(v).add(s.tangent.scale(along + side * w))
+}
+
+priv fn mark(mut mesh: Mesh, s: Section, ring: f64, width: f64, colors: [u32]) {
+    let lows: [f64; 3] = [-1.0, -0.96, -0.79]
+    let highs: [f64; 3] = [1.0, 0.76, 0.36]
+    for j in 0..colors.len() {
+        let first = mesh.points.len()
+        let low = lows[j]
+        let high = highs[j]
+        mesh.points.push(border(s, ring, width, low, -1.0))
+        for i in 0..=20 {
+            mesh.points.push(border(s, ring, width, low + (high - low) * i.to_f64() / 20.0, 1.0))
+        }
+        for i in 0..=20 {
+            let v = low + (high - low) * (20 - i).to_f64() / 20.0
+            mesh.points.push(border(s, ring, width, v, -1.0))
+        }
+        mesh.patch(.Ring, colors[j], first)
+    }
+}
+
+// Work back from the head so rings and overlapping scales travel with the
+// spine. Keep the scales contiguous for one translucent stroke in the painter.
+priv fn coral(mut mesh: Mesh, time: f64, strike: f64) -> Tip {
+    let n = mesh.sections.len()
+    let head = mesh.sections[n - 1]
+    let distance = 0.0
+    let next_ring = 25.0
+    let ring = 0.0
+    for i in 1..n {
+        let a = mesh.sections[n - i]
+        let b = mesh.sections[n - 1 - i]
+        let step = b.center.sub(a.center).length()
+        if next_ring <= distance + step && step > 0.0 {
+            let s = a.lerp(b, (next_ring - distance) / step)
+            mark(mut mesh, s, ring, 14.0, [5, 6, 7])
+            mark(mut mesh, s, ring, 10.0, [8, 0])
+            ring += 1.0
+            next_ring += 46.0 + 5.0 * (ring * 2.7).sin()
+        }
+        distance += step
+    }
+
+    let scales = mesh.points.len()
+    mesh.points.reserve(((distance / 3.6).to_u64() + 1) * 21)
+    distance = 0.0
+    let next_scale = 0.0
+    let row: u64 = 0
+    for i in 1..n {
+        let a = mesh.sections[n - i]
+        let b = mesh.sections[n - 1 - i]
+        let step = b.center.sub(a.center).length()
+        while next_scale <= distance + step && step > 0.0 {
+            let s = a.lerp(b, (next_scale - distance) / step)
+            let stagger = if row % 2 == 0 { -0.25 } else { 0.25 }
+            let along = s.tangent.scale(1.4)
+            let across = s.tangent.normal().scale(1.1)
+            for j in 0..7 {
+                let p = s.edge((j.to_f64() - 3.0 + stagger) * 0.25)
+                mesh.points.push(p.add(along).sub(across))
+                mesh.points.push(p.sub(s.tangent.scale(0.8)))
+                mesh.points.push(p.add(along).add(across))
+            }
+            next_scale += 3.6
+            row += 1
+        }
+        distance += step
+    }
+
+    let tongue = mesh.points.len()
+    let flick = (time * 3.6).sin().max(0.0).pow(3.0) * (1.0 - strike)
+    if flick > 0.01 {
+        let x = 23.0 + 15.0 * flick
+        let y = 3.0 * (time * 24.0).sin() * flick
+        mesh.points.push(point(17.0, 0.0))
+        mesh.points.push(point(x, y))
+        mesh.points.push(point(x + 7.0 * flick, y - 4.0 * flick))
+        mesh.points.push(point(x + 7.0 * flick, y + 4.0 * flick))
+    }
+    Tip {
+        center: head.center
+        angle: head.tangent.angle() + (0.32 + 0.08 * (time * 2.0).sin()) * (1.0 - strike)
+        scales: Span.between(scales, tongue)
+        tongue: Span.between(tongue, mesh.points.len())
+    }
+}
