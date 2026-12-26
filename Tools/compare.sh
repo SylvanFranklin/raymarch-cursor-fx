@@ -5,7 +5,7 @@ set -eu
 cd "$(dirname "$0")/.."
 base=9338528a93751a461c9c3bdd18747e810d0f9852
 root=.build/compare
-mkdir -p "$root/original" "$root/blood"
+mkdir -p "$root"
 tmp=$(mktemp -d "$root/source.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 
@@ -22,12 +22,22 @@ swiftc -target "$(uname -m)-apple-macosx14.0" "$@" \
 render() {
   check=$1
   out=$2
+  mkdir -p "$out/scenes"
   for style in gallery tentacle coral flock octopus candy whip; do
     "$check" "$out/$style.png" "--$style"
   done
-  "$check" "$out" --scenes
+  # Tentacle.png and tentacle.png are the same file on most Mac volumes.
+  "$check" "$out/scenes" --scenes
+  set -- "$out"/*.png "$out"/scenes/*.png
+  if [ "$#" -ne 15 ]; then
+    echo "Expected 15 images in $out, found $#" >&2
+    exit 1
+  fi
+  for image do test -s "$image"; done
 }
-render "$tmp/check" "$root/original"
-render .build/check "$root/blood"
-diff -qr "$root/original" "$root/blood"
+# Compare only fresh output, and retain both sides for diagnosis on a mismatch.
+render "$tmp/check" "$tmp/original"
+render .build/check "$tmp/blood"
+cp -R "$tmp/original" "$tmp/blood" "$root/"
+diff -qr "$tmp/original" "$tmp/blood"
 echo "Matched gallery, six individual renders, 150 canvas frames and 40 synthetic pane frames."

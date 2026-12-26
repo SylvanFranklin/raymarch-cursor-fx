@@ -3,7 +3,8 @@ TESTS := $(wildcard Tests/*.swift)
 BLOOD ?= blood
 CORE := package.blood $(wildcard Core/*.blood)
 ARCH := $(shell uname -m)
-CHECK := Tools/compile.sh $(ARCH) .build/blood/$(ARCH) '@executable_path/blood/$(ARCH)'
+LIBDIR := .build/blood/$(ARCH)
+CHECK := Tools/compile.sh $(ARCH) $(LIBDIR) '@executable_path/blood/$(ARCH)'
 APP := Raymarch Cursor FX.app
 ZIP := .build/Raymarch-Cursor-FX-$(shell cat VERSION).zip
 
@@ -25,8 +26,13 @@ run: build
 .build/check-flock: .build/check Tests/FlockHost/main.swift
 	$(CHECK) -O Sources/Blood.swift Sources/Flock.swift Tests/FlockHost/main.swift -o $@
 
-test: .build/check .build/check-flock
+.build/check-bridge: .build/check Tests/Bridge.c
+	$(CC) -std=c11 -Wall -Wextra -Werror -target $(ARCH)-apple-macosx14.0 -I $(LIBDIR) \
+	  -L $(LIBDIR) -lCursorFX -Wl,-rpath,@executable_path/blood/$(ARCH) Tests/Bridge.c -o $@
+
+test: .build/check .build/check-flock .build/check-bridge
 	$(BLOOD) test
+	.build/check-bridge
 	.build/check-flock
 	.build/check .build/gallery.png --gallery
 	.build/check .build/scenes --scenes
