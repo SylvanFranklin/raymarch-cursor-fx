@@ -31,7 +31,7 @@ run: build
 	  -L $(LIBDIR) -lCursorFX -Wl,-rpath,@executable_path/blood/$(ARCH) Tests/Bridge.c -o $@
 
 test: .build/check .build/check-flock .build/check-bridge
-	$(BLOOD) test
+	"$(BLOOD)" test
 	.build/check-bridge
 	.build/check-flock
 	.build/check .build/gallery.png --gallery
@@ -51,9 +51,4 @@ artwork: test
 
 package: test
 	CURSOR_FX_CORE= UNIVERSAL=1 ./build.sh
-	cmp Resources/Whip.wav "$(APP)/Contents/Resources/Whip.wav"
-	cmp Resources/AppIcon.icns "$(APP)/Contents/Resources/AppIcon.icns"
-	cmp Resources/Blood-LICENSE.txt "$(APP)/Contents/Resources/Blood-LICENSE.txt"
-	rm -f "$(ZIP)"
-	ditto -c -k --keepParent "$(APP)" "$(ZIP)"
-	shasum -a 256 "$(ZIP)"
+	Tools/package.sh "$(APP)" "$(ZIP)" $(SOURCES) $(TESTS)
