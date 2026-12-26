@@ -7,7 +7,7 @@ CHECK := Tools/compile.sh $(ARCH) '@executable_path/blood/$(ARCH)'
 APP := Raymarch Cursor FX.app
 ZIP := .build/Raymarch-Cursor-FX-$(shell cat VERSION).zip
 
-.PHONY: build test test-herdr run artwork package
+.PHONY: build test test-herdr run artwork package compare
 
 build:
 	./build.sh
@@ -18,9 +18,18 @@ run: build
 .build/check: $(SOURCES) $(TESTS) $(CORE) Tools/compile.sh Makefile
 	$(CHECK) $(SOURCES) $(TESTS) -o $@
 
-test: .build/check
+# Only these two Swift files are needed by another flock host.
+.build/check-flock: .build/check Tests/FlockHost/main.swift
+	$(CHECK) -O Sources/Blood.swift Sources/Flock.swift Tests/FlockHost/main.swift -o $@
+
+test: .build/check .build/check-flock
 	$(BLOOD) test
+	.build/check-flock
 	.build/check .build/gallery.png --gallery
+	.build/check .build/scenes --scenes
+
+compare: .build/check
+	Tools/compare.sh
 
 # Opt in to a real window export. Use the same optimization as the installed app.
 test-herdr:

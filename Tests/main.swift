@@ -1,5 +1,11 @@
 import AppKit
 
+if CommandLine.arguments.contains("--scenes") {
+  let output = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+  try MainActor.assumeIsolated { try checkScenes(in: output) }
+  exit(0)
+}
+
 try checkPaneGeometry()
 checkGlitchFrames()
 MainActor.assumeIsolated { checkWhipReleases() }

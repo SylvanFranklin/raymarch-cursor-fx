@@ -111,7 +111,7 @@ func checkGlitchFrames() {
   }
 }
 
-private func checkPanePixels() -> HerdrFrame {
+func checkPanePixels() -> HerdrFrame {
   // A 2x window with a magenta neighbor. Draw white strokes near the top
   // of the target, so a flipped crop or an extra column is detectable.
   let window = CGRect(x: -500, y: 60, width: 240, height: 180)
