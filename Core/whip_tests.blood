@@ -31,7 +31,6 @@ test "charge illuminates the braid, parked whip retains only its grip" {
     for patch in mesh.patches { assert patch.vertices.first + patch.vertices.count <= mesh.points.len() }
     pose.motion.amount = 0.0
     pose.power = 0.0
-    mesh.clear()
     let parked = whip(pose, mut mesh)
     assert !parked.extended && parked.highlight.count == 0
     assert mesh.patches[0].feature == .Grip

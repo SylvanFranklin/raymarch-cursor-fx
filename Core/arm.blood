@@ -144,6 +144,7 @@ pub struct Tip {
 }
 
 pub fn Arm.shape(arm: Arm, mut mesh: Mesh) -> Tip {
+    mesh.clear()
     arm.spine(mut mesh.sections)
     mesh.points.reserve(mesh.sections.len() * (if arm.snake { 42 } else { 14 }))
     skin(mut mesh, 1, -1.0, 1.0, false)

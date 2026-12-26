@@ -29,7 +29,6 @@ test "rolling cups and coral details are sampled from the same spine" {
     let tip = arm.shape(mut mesh)
     assert mesh.patches.len() == 7 && mesh.cups.len() > 10
     assert tip.tongue.count == 0 && tip.scales.count == 0
-    mesh.clear()
     arm.snake = true
     let coral_tip = arm.shape(mut mesh)
     assert mesh.patches.len() > 50 && mesh.cups.is_empty()

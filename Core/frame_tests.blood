@@ -20,3 +20,33 @@ test "sampling is repeatable after a short output buffer" {
     assert sections[n.sections - 1].center.sub(frame.tip.center).length() == 0.0
     assert frame.counts.points == n.points && patches[0].vertices.count == n.sections * 2
 }
+
+// Repeated sampling into a warmed Blood mesh should not allocate, even for
+// the lash's distance resampling or a change of style.
+@budget(max_heap_allocs: 0)
+priv fn repeat_sample(plan: Layout, mut mesh: Mesh) -> Counts {
+    plan.sample(mut mesh).counts
+}
+
+test "a reusable mesh replaces every surface and keeps its scratch capacity" {
+    let mesh = Mesh.new()
+    let pose = Pose { time: 5.0, power: 0.8 }
+    pose.motion = Motion { size: Size { width: 1440.0, height: 900.0 }, tip: point(810.0, 740.0), amount: 1.0 }
+    let styles: [Style; 6] = [.Tentacle, .Coral, .Octopus, .Whip, .CandyCane, .Flock]
+    for style in styles {
+        pose.style = style
+        let _ = pose.layout().sample(mut mesh)
+    }
+    for style in styles {
+        pose.style = style
+        let n = repeat_sample(pose.layout(), mut mesh)
+        if style == .Flock {
+            assert n.points == 0 && n.sections == 0 && n.patches == 0 && n.cups == 0
+        } else {
+            assert n.points > 0
+            if style != .Tentacle && style != .Octopus { assert n.cups == 0 }
+            if style == .CandyCane { assert n.sections == 0 }
+            if style == .Octopus { assert n.patches == 0 }
+        }
+    }
+}

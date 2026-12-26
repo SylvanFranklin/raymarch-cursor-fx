@@ -35,15 +35,18 @@ pub struct Patch {
     pub vertices: Span
 }
 
+/// Reuse across poses and styles. Every public shape generator replaces the
+/// previous mesh, retaining the capacity of the vertex and scratch buffers.
 pub struct Mesh {
     pub sections: Vec<Section>
     pub points: Vec<Point>
     pub cups: Vec<Cup>
     pub patches: Vec<Patch>
+    stations: Vec<Station>
 }
 
 pub fn Mesh.new() -> Mesh {
-    Mesh { sections: [], points: [], cups: [], patches: [] }
+    Mesh { sections: [], points: [], cups: [], patches: [], stations: [] }
 }
 
 pub fn Mesh.clear(mut mesh: Mesh) {
@@ -51,6 +54,7 @@ pub fn Mesh.clear(mut mesh: Mesh) {
     mesh.points.clear()
     mesh.cups.clear()
     mesh.patches.clear()
+    mesh.stations.clear()
 }
 
 pub fn Mesh.patch(mut mesh: Mesh, feature: Feature, shade: u32, first: u64) {

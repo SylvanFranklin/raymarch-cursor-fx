@@ -93,6 +93,11 @@ priv fn resample(stations: [Station], scale: f64, mut sections: Vec<Section>) {
 
 pub fn whip_spine(pose: Pose, mut sections: Vec<Section>) -> Whip {
     sections.clear()
+    let stations: Vec<Station> = []
+    cast_lash(pose, mut sections, mut stations)
+}
+
+priv fn cast_lash(pose: Pose, mut sections: Vec<Section>, mut stations: Vec<Station>) -> Whip {
     let m = pose.motion
     let time = pose.time
     let power = clamp(pose.power)
@@ -149,7 +154,7 @@ pub fn whip_spine(pose: Pose, mut sections: Vec<Section>) -> Whip {
     let visible = smooth(m.amount).max(phase.strike)
     let extent = span.max(w.max(h) * tension.max(carry))
     let count = (visible * (extent / 2.0).max(100.0)).max(1.0).to_u64()
-    let stations: Vec<Station> = Vec.with_capacity(count + 2)
+    stations.reserve(count + 2)
     stations.push(Station { center: root, distance: 0.0 })
     stations.push(Station { center: collar, distance: handle })
     let bounds = Rect.at(root).union(Rect.at(collar))
@@ -220,7 +225,8 @@ priv fn leather(mut mesh: Mesh, start: u64, end: u64, grip: bool) {
 }
 
 pub fn whip(pose: Pose, mut mesh: Mesh) -> Whip {
-    let out = whip_spine(pose, mut mesh.sections)
+    mesh.clear()
+    let out = cast_lash(pose, mut mesh.sections, mut mesh.stations)
     let butt = mesh.sections[0]
     out.pommel = Line { start: butt.center, end: butt.center.add(butt.tangent.scale(7.0 * out.scale)) }
     let last = mesh.sections.len() - 1
