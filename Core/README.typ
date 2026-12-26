@@ -76,10 +76,11 @@ The cursor uses seven birds. A session supports up to sixteen. Each step updates
   stroke: (x, y) => (bottom: 0.45pt + rgb("d0ccca")),
   [*Formation controls*], [*Effect*],
   [`cycle`, `duration`, `stagger`], [A nonpositive cycle keeps the formation present. An absent focus always initiates departures.],
-  [`delay`, `delay_step`, `inset`], [Set pursuit delay per slot and the focus margin. History retains up to 256 samples.],
+  [`delay`, `delay_step`, `inset`], [Set pursuit delay per slot and the focus margin. History retains up to 256 samples. Each margin is capped at half the canvas dimension.],
+  [`arrival_margin`], [Start each bird this many points beyond the canvas.],
   [`orbit_scale`, `aspect`, `orbit_rate`], [Change the size, shape and angular speed of the orbit.],
   [`pursuit`, `cruise`, `cruise_step`], [Set the approach gain and speed limits in points per second.],
-  [`bird_scale`, `beat_rate`], [Scale the birds independently of the orbit and set wing cadence.],
+  [`bird_scale`, `beat_rate`], [Scale the birds independently of the orbit. Set the beat rate to zero to freeze wingbeats during flight.],
 )
 
 == Calling from another Mac app
