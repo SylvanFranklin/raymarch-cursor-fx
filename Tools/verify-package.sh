@@ -8,13 +8,10 @@ shift 2
 tmp=$(mktemp -d .build/package.XXXXXX)
 trap 'rm -rf "$tmp"' EXIT
 
-ditto -c -k --keepParent "$app" "$tmp/app.zip"
-ditto -x -k "$tmp/app.zip" "$tmp"
+ditto -x -k "$zip" "$tmp"
 codesign --verify --deep --strict "$tmp/$app"
 plutil -lint "$tmp/$app/Contents/Info.plist"
-for resource in Whip.wav AppIcon.icns Blood-LICENSE.txt; do
-  cmp "Resources/$resource" "$tmp/$app/Contents/Resources/$resource"
-done
+diff -qr "$app/Contents/Resources" "$tmp/$app/Contents/Resources"
 
 Tools/compile.sh "$(uname -m)" .build/blood/universal \
   "@executable_path/$app/Contents/Frameworks" -O "$@" -o "$tmp/check"
@@ -24,5 +21,3 @@ cmp .build/gallery.png "$tmp/gallery.png"
 for scene in "$tmp"/scenes/*.png; do
   cmp ".build/scenes/${scene##*/}" "$scene"
 done
-mv "$tmp/app.zip" "$zip"
-shasum -a 256 "$zip"

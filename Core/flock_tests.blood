@@ -113,3 +113,42 @@ test "flock sampling reports capacity and preserves active slot order" {
     assert flock_sample(f, mut out) == 4
     assert out[2].bird.id == 3
 }
+
+test "a compact indicator keeps its focus on screen and controls wing cadence independently" {
+    let f = Flock {}
+    let size = Size { width: 380.0, height: 48.0 }
+    let cfg = FlockConfig {
+        count: 3, cycle: 0.0, beat_rate: 0.0
+        orbit_scale: 0.4, aspect: 0.14, bird_scale: 0.35, arrival_margin: 18.0
+    }
+    let center = Target.at(point(190.0, 24.0))
+    for i in 0..360 {
+        f.update(cfg, center, size, i.to_f64() / 60.0, 1.0 / 60.0)
+    }
+    let before = f.clone()
+    f.update(cfg, center, size, 6.0, 1.0 / 60.0)
+    for i in 0..3 {
+        let b = f.birds[i]
+        assert b.active && (b.center.y - 24.0).abs() < 12.0
+        assert (b.center.x - 190.0).abs() < 70.0
+        assert b.beat == before.birds[i].beat
+        assert b.center.sub(before.birds[i].center).length() > 0.0
+    }
+}
+
+test "slot count is bounded and shrinking a formation releases surplus birds" {
+    let size = Size { width: 420.0, height: 280.0 }
+    let center = Target.at(point(210.0, 140.0))
+    let f = Flock {}
+    let cfg = FlockConfig { count: 20, cycle: 0.0, orbit_scale: 0.4 }
+    for i in 0..120 { f.update(cfg, center, size, i.to_f64() / 60.0, 1.0 / 60.0) }
+    for b in f.birds { assert b.active }
+    cfg.count = 1
+    f.update(cfg, center, size, 2.0, 1.0 / 60.0)
+    for i in 1..f.birds.len() { assert f.birds[i].departing }
+    for i in 121..360 { f.update(cfg, center, size, i.to_f64() / 60.0, 1.0 / 60.0) }
+    for i in 0..f.birds.len() { assert f.birds[i].active == (i == 0) }
+    cfg.count = 0
+    for i in 360..600 { f.update(cfg, center, size, i.to_f64() / 60.0, 1.0 / 60.0) }
+    for b in f.birds { assert !b.active }
+}

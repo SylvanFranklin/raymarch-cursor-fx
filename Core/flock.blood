@@ -74,10 +74,11 @@ priv fn Flock.observe(mut f: Flock, target: Target, time: f64, size: Size, cfg: 
         f.first = (f.first + 1) % capacity
         f.samples -= 1
     }
-    let focus = point(
-        target.point.x.max(cfg.inset).min(size.width - cfg.inset),
-        target.point.y.max(cfg.inset).min(size.height - cfg.inset),
-    )
+    // An indicator can be shorter than two cursor margins. Collapse only
+    // that axis to the middle so the focus always stays inside its canvas.
+    let x = cfg.inset.min(size.width * 0.5)
+    let y = cfg.inset.min(size.height * 0.5)
+    let focus = point(target.point.x.clamp(x, size.width - x), target.point.y.clamp(y, size.height - y))
     f.history[(f.first + f.samples) % capacity] = Sample { time, focus }
     f.samples += 1
 }
@@ -142,7 +143,8 @@ priv fn Bird.bank_into_turn(mut b: Bird, cfg: FlockConfig, phase: f64, time: f64
     let tilt = turn.clamp(-0.96, 0.96)
     let change = (tilt - b.bank) * (1.0 - (-dt * 6.0).exp())
     b.bank += change.clamp(-dt * 2.8, dt * 2.8)
-    b.beat = time * cfg.beat_rate * (10.2 + 0.45 * k) + k * 2.0 + 0.8 * (time * 3.0 + k).sin()
+    let clock = time * cfg.beat_rate
+    b.beat = clock * (10.2 + 0.45 * k) + k * 2.0 + 0.8 * (clock * 3.0 + k).sin()
     b.scale = (0.155 + 0.025 * (phase * 2.0).cos() + 0.012 * (time + k).sin()) * cfg.bird_scale
 }
 
