@@ -53,6 +53,7 @@ package: test
 	CURSOR_FX_CORE= UNIVERSAL=1 ./build.sh
 	cmp Resources/Whip.wav "$(APP)/Contents/Resources/Whip.wav"
 	cmp Resources/AppIcon.icns "$(APP)/Contents/Resources/AppIcon.icns"
+	cmp Resources/Blood-LICENSE.txt "$(APP)/Contents/Resources/Blood-LICENSE.txt"
 	rm -f "$(ZIP)"
 	ditto -c -k --keepParent "$(APP)" "$(ZIP)"
 	shasum -a 256 "$(ZIP)"

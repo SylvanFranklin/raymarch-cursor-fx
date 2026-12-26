@@ -19,7 +19,7 @@ else
 fi
 mkdir -p "$app/MacOS" "$app/Resources" "$app/Frameworks" .build
 cp "$dir/$core" "$app/Frameworks/$core"
-cp Resources/Whip.wav Resources/AppIcon.icns "$app/Resources/"
+cp Resources/Whip.wav Resources/AppIcon.icns Resources/Blood-LICENSE.txt "$app/Resources/"
 cat > "$app/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>

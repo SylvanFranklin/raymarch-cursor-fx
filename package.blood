@@ -1,5 +1,6 @@
 Package {
     name: "cfx"
+    toolchain: "0.0.22"
     src: "Core"
     caps: []
     ffi: Ffi { symbols: ["cfx_v1_*"] }
