@@ -4,6 +4,39 @@
 #include <math.h>
 #include <stdlib.h>
 
+static void check_initialization(void) {
+    // Even spare output slots need valid enum tags. A trap is distinct from
+    // a normal sizing request and is cleared by the next successful entry.
+    cfx_Layout plan = {0};
+    cfx_Frame frame = {0};
+    cfx_Patch patch = {.feature = UINT32_MAX};
+    assert(!cfx_v1_sample(&plan, &frame, NULL, 0, NULL, 0, NULL, 0, &patch, 1));
+    assert(cfx_rt_last_trap_code() != 0);
+    frame = (cfx_Frame){0};
+    patch = (cfx_Patch){0};
+    assert(!cfx_v1_sample(&plan, &frame, NULL, 0, NULL, 0, NULL, 0, &patch, 1));
+    assert(cfx_rt_last_trap_code() == 0 && frame.counts.points > 0);
+}
+
+static void check_tall_pane(void) {
+    // A tall pane exercises the native painter's growth path without pixels.
+    cfx_Glitch effect = {.size = {6016, 3384}, .point = {300, 100},
+                         .start = 3, .power = 1, .contents = true};
+    double duration = 0;
+    assert(cfx_v1_glitch_frame(&effect, 3, &duration) == 0);
+    assert(cfx_rt_last_trap_code() == 0 && fabs(duration - 0.33) < 1e-12);
+    cfx_Strip first = {.alpha = -1};
+    size_t n = cfx_v1_glitch_sample(&effect, 3, &first, 1);
+    assert(cfx_rt_last_trap_code() == 0 && n > 1024 && first.alpha == -1);
+    cfx_Strip *strips = calloc(n, sizeof(*strips));
+    assert(strips);
+    assert(cfx_v1_glitch_sample(&effect, 3, strips, n) == n);
+    assert(cfx_rt_last_trap_code() == 0 && strips[0].shift != 0);
+    assert(cfx_v1_glitch_sample(&effect, 3 + duration, strips, n) == 0);
+    assert(cfx_rt_last_trap_code() == 0);
+    free(strips);
+}
+
 static void check_geometry(const cfx_Pose *pose) {
     cfx_Layout plan = {0};
     cfx_Frame frame = {0};
@@ -54,6 +87,8 @@ static void check_geometry(const cfx_Pose *pose) {
 }
 
 int main(void) {
+    check_initialization();
+    check_tall_pane();
     cfx_Defaults defaults = {0};
     cfx_v1_defaults(&defaults);
     assert(cfx_rt_last_trap_code() == 0 && defaults.scene.pose.motion.hide_when_idle);
