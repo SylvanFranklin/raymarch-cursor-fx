@@ -5,6 +5,11 @@ if let flag = CommandLine.arguments.last, flag == "--trace-reference" || flag ==
   exit(0)
 }
 
+// The original Swift engine only supports the first six effects.
+let renderStyles = Style.allCases.filter {
+  ProcessInfo.processInfo.environment["COMPARE_ORIGINAL"] == nil || $0.rawValue != "Tracers"
+}
+
 if CommandLine.arguments.contains("--scenes") {
   let output = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
   try MainActor.assumeIsolated { try checkScenes(in: output) }
@@ -393,7 +398,7 @@ let flock = CommandLine.arguments.contains("--flock")
 let gallery = CommandLine.arguments.contains("--gallery")
 let width = flock ? 740 : octopus ? 1260 : candy ? 800 : whip ? 1280 : gallery ? 1360 : 680
 let height = flock ? 520 : octopus ? 640 : candy ? 560
-  : gallery ? (Style.allCases.count + 1) / 2 * 248 : whip ? 1200 : 790
+  : gallery ? (renderStyles.count + 1) / 2 * 248 : whip ? 1200 : 790
 let g = CGContext(
   data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
   space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
@@ -437,40 +442,54 @@ if whip {
   g.fillEllipse(in: CGRect(x: scene.tip.x - 3, y: scene.tip.y - 3, width: 6, height: 6))
 } else {
   let lengths =
-    gallery ? Array(repeating: 580.0, count: Style.allCases.count) : [580.0, 380, 110, 25]
+    gallery ? Array(repeating: 580.0, count: renderStyles.count) : [580.0, 380, 110, 25]
   for (i, d) in lengths.enumerated() {
     g.saveGState()
     if gallery {
       g.translateBy(x: Double(i % 2) * 680, y: Double(height - (i / 2 + 1) * 248))
-      g.setFillColor(color([0xf5e6d6, 0xd9e8ea, 0xe0e8f7, 0xf5eede, 0xe7dbd1, 0xf6e1e5][i]))
-      g.fill(CGRect(x: 0, y: 0, width: 680, height: 248))
+      g.setFillColor(color([0xf5e6d6, 0xd9e8ea, 0xe0e8f7, 0xf5eede, 0xe7dbd1, 0xf6e1e5, 0x18212e][i]))
+      let rays = renderStyles[i].rawValue == "Tracers"
+      g.fill(CGRect(x: 0, y: 0, width: rays ? 1360 : 680, height: 248))
       NSGraphicsContext.saveGraphicsState()
       NSGraphicsContext.current = NSGraphicsContext(cgContext: g, flipped: false)
-      (Style.allCases[i].rawValue as NSString).draw(at: Point(x: 28, y: 195), withAttributes: [
+      (renderStyles[i].rawValue as NSString).draw(at: Point(x: 28, y: 195), withAttributes: [
         .font: NSFont.systemFont(ofSize: 25, weight: .semibold),
-        .foregroundColor: NSColor(calibratedWhite: 0.15, alpha: 1)
+        .foregroundColor: rays ? NSColor.white : NSColor(calibratedWhite: 0.15, alpha: 1)
       ])
       NSGraphicsContext.restoreGraphicsState()
+      #if !REFERENCE
+      if rays {
+        var effect = Tracers(random: SceneRandom().value)
+        _ = effect.update(cursor: Point(x: 680, y: 110), area: CGRect(x: 100, y: 0, width: 1200, height: 245),
+                          amount: 1, clicked: false)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: g, flipped: false)
+        effect.draw(g)
+        NSGraphicsContext.restoreGraphicsState()
+        g.restoreGState()
+        continue
+      }
+      #endif
       g.clip(to: CGRect(x: 0, y: 0, width: 680, height: 192))
     }
-    let y = gallery ? (Style.allCases[i] == .octopus ? 86.0 : 98.0) : 688 - Double(i) * 195
+    let y = gallery ? (renderStyles[i] == .octopus ? 86.0 : 98.0) : 688 - Double(i) * 195
     g.translateBy(x: d, y: y)
-    if gallery && Style.allCases[i] == .candyCane {
+    if gallery && renderStyles[i] == .candyCane {
       g.translateBy(x: 380 - d, y: 66)
       CandyCane(root: Point(x: 0, y: -280), target: .zero, time: 0, smack: nil).draw(g)
-    } else if gallery && Style.allCases[i] == .whip {
+    } else if gallery && renderStyles[i] == .whip {
       let p = Point(x: d, y: 90)
       g.translateBy(x: -p.x, y: -p.y)
       Whip(size: CGSize(width: 680, height: 380), target: p, time: 0).draw(g)
       g.translateBy(x: p.x, y: p.y)
-    } else if gallery && Style.allCases[i] == .flock {
+    } else if gallery && renderStyles[i] == .flock {
       g.translateBy(x: 340 - d, y: 0)
       g.clip(to: CGRect(x: -340, y: -90, width: 680, height: 180))
       g.scaleBy(x: 0.68, y: 0.68)
       g.translateBy(x: -scene.tip.x, y: -scene.tip.y)
       flockPose(at: 3.5).draw(g)
       g.translateBy(x: scene.tip.x, y: scene.tip.y)
-    } else if gallery && Style.allCases[i] == .octopus {
+    } else if gallery && renderStyles[i] == .octopus {
       g.translateBy(x: -d, y: -86)
       g.clip(to: CGRect(x: 0, y: 0, width: 680, height: 180))
       g.scaleBy(x: 0.54, y: 0.54)
@@ -479,7 +498,7 @@ if whip {
     } else {
       drawArm(
         g, reach: d, time: Double(i) * 2 + 0.4, speed: 0,
-        style: gallery ? Style.allCases[i] : single)
+        style: gallery ? renderStyles[i] : single)
     }
     g.setFillColor(CGColor(gray: 0, alpha: 1))
     g.fillEllipse(in: CGRect(x: -2, y: -2, width: 4, height: 4))

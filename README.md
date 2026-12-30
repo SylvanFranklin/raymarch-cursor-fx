@@ -2,9 +2,9 @@
 
 # Raymarch: Cursor
 
-Six click-through cursor effects for macOS 14 and later. Use the menu bar app on its own or control it from [Raymarch](https://github.com/SylvanFranklin/raymarch). Your clicks and drags still reach the app underneath.
+Seven click-through cursor effects for macOS 14 and later. Use the menu bar app on its own or control it from [Raymarch](https://github.com/SylvanFranklin/raymarch). Your clicks and drags still reach the app underneath.
 
-![Tentacle, Octopus, Flock, Coral Snake, Whip and Candy Cane following the pointer](Gallery.png)
+![Tentacle, Octopus, Flock, Coral Snake, Whip, Candy Cane and Tracers following the pointer](Gallery.png)
 
 ## Install
 
@@ -56,6 +56,7 @@ open -g 'raymarch-cursor-fx://effects/None'
 - **Flock** sends cream and blue birds circling the pointer. They bank, roll and fly away at different speeds.
 - **Whip** snaps when you tap either mouse button. Hold for a second to charge the lash, then release to strike where the pointer lands. The gold highlight shows the charge.
 - **Candy Cane** follows from below. Click to swing the hook and scatter gold stars.
+- **Tracers** connects a cyan halo around the pointer to five numbered points on the active display. Click either mouse button to shuffle them. The points are random and require no screen capture.
 
 **Hide After 10 Seconds of Inactivity** starts on. Moving the pointer brings the effect back. Whip leaves its handle visible while idle. **Hide** and **None** hide the entire effect.
 

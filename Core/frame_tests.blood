@@ -32,7 +32,7 @@ test "a reusable mesh replaces every surface and keeps its scratch capacity" {
     let mesh = Mesh.new()
     let pose = Pose { time: 5.0, power: 0.8 }
     pose.motion = Motion { size: Size { width: 1440.0, height: 900.0 }, tip: point(810.0, 740.0), amount: 1.0 }
-    let styles: [Style; 6] = [.Tentacle, .Coral, .Octopus, .Whip, .CandyCane, .Flock]
+    let styles: [Style; 7] = [.Tentacle, .Coral, .Octopus, .Whip, .CandyCane, .Flock, .Tracers]
     for style in styles {
         pose.style = style
         let _ = pose.layout().sample(mut mesh)
@@ -40,7 +40,7 @@ test "a reusable mesh replaces every surface and keeps its scratch capacity" {
     for style in styles {
         pose.style = style
         let n = repeat_sample(pose.layout(), mut mesh)
-        if style == .Flock {
+        if style == .Flock || style == .Tracers {
             assert n.points == 0 && n.sections == 0 && n.patches == 0 && n.cups == 0
         } else {
             assert n.points > 0

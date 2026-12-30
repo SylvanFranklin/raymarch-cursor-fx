@@ -7,6 +7,7 @@ enum Style: String, CaseIterable {
   case coral = "Coral Snake"
   case whip = "Whip"
   case candyCane = "Candy Cane"
+  case tracers = "Tracers"
 
   var core: cfx_Style {
     switch self {
@@ -16,6 +17,7 @@ enum Style: String, CaseIterable {
     case .coral: return cfx_Style(cfx_Style_Coral)
     case .whip: return cfx_Style(cfx_Style_Whip)
     case .candyCane: return cfx_Style(cfx_Style_CandyCane)
+    case .tracers: return cfx_Style(cfx_Style_Tracers)
     }
   }
 }

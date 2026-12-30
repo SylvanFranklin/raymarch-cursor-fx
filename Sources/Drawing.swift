@@ -64,7 +64,7 @@ final class Drawing {
     case .octopus: drawOctopus(g)
     case .whip: drawWhip(g)
     case .candyCane: drawCane(g)
-    case .flock: break
+    case .flock, .tracers: break
     }
   }
 }

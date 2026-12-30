@@ -1,5 +1,17 @@
 import AppKit
 
+final class SceneRandom: RandomNumberGenerator {
+  func value(_ range: ClosedRange<CGFloat>) -> CGFloat {
+    var source = self
+    return .random(in: range, using: &source)
+  }
+  var seed: UInt64 = 123
+  func next() -> UInt64 {
+    seed = seed &* 6364136223846793005 &+ 1
+    return seed
+  }
+}
+
 // Exercise the display-link path at fixed timestamps, without creating a
 // window, opening an app, reading the real pointer or playing a recording.
 @MainActor func checkScenes(in directory: URL) throws {
@@ -23,11 +35,15 @@ import AppKit
     15, 80, 125, 159, 180, 218, 225, 231, 236, 245, 261, 330, 360,
     395, 560, 720, 995, 1100, 1110, 1140, 1160, 1190, 1230, 1380, 1420,
   ]
-  for style in Style.allCases {
+  for style in renderStyles {
     let canvas = Canvas(frame: screen)
     canvas.motion.size = screen.size
     canvas.motion.bottomOnly = style == .candyCane
     canvas.style = style
+    #if !REFERENCE
+    canvas.tracers.random = SceneRandom().value
+    var initial = [Point]()
+    #endif
     try sheet(style.rawValue, 2100, 1300) { g in
       var strikes = 0
       canvas.prepareCrack = { _, power in
@@ -45,6 +61,18 @@ import AppKit
           canvas.mouseButton(0, down: style != .whip, point: target, time: t)
         }
         canvas.advance(now: t, target: (545...560).contains(frame) ? nil : target)
+        #if !REFERENCE
+        if style == .tracers {
+          if frame == 15 {
+            initial = canvas.tracers.targets
+            precondition(initial.count == 5 && initial.allSatisfy(screen.contains))
+          }
+          if frame == 180 { precondition(canvas.tracers.targets == initial && canvas.tracers.cursor == target) }
+          if frame == 225 { precondition(canvas.tracers.targets != initial) }
+          if frame == 560 || frame == 1380 { precondition(canvas.tracers.opacity == 0) }
+          if frame == 1420 { precondition(canvas.tracers.opacity > 0) }
+        }
+        #endif
         if frame == 231 && style != .flock { precondition(canvas.smack?.start == 220.0 / 60) }
         if frame == 330 { precondition(canvas.smack == nil) }
         if frame == 1380 { precondition(canvas.motion.extensionAmount == 0) }

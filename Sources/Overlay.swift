@@ -5,6 +5,8 @@ final class Canvas: NSView {
   private var scene = coreDefaults.scene
   private let drawing = Drawing()
   private var flock = Flock()
+  var tracers = Tracers()
+  var tracerArea: CGRect?
   var style = Style.tentacle {
     didSet { scene.pose.style = style.core }
   }
@@ -84,7 +86,12 @@ final class Canvas: NSView {
     }
 
     guard events.redraw else { return }
-    if style == .flock {
+    if style == .tracers {
+      if tracers.update(cursor: target, area: tracerArea ?? bounds, amount: scene.pose.motion.amount,
+                        clicked: smack?.start == now) {
+        needsDisplay = true
+      }
+    } else if style == .flock {
       flock.regions.forEach { setNeedsDisplay($0) }
       flock.update(target: events.flock_target.cg, size: motion.size, time: now, dt: events.dt)
       flock.regions.forEach { setNeedsDisplay($0) }
@@ -101,7 +108,8 @@ final class Canvas: NSView {
     guard let g = NSGraphicsContext.current?.cgContext else { return }
     g.clear(rect)
     glitch?.draw(g, at: lastTime)
-    if style == .flock { flock.draw(g) }
+    if style == .tracers { tracers.draw(g) }
+    else if style == .flock { flock.draw(g) }
     else if scene.visible { drawing.draw(g, style: style) }
   }
 }
@@ -183,6 +191,7 @@ final class App: NSObject, NSApplicationDelegate {
     distortItem?.isHidden = style != .whip || !glitchesEnabled
     let icon =
       switch style {
+      case .tracers: "🎯"
       case .whip: "➰"
       case .candyCane: "🍬"
       case .flock: "🕊️"
@@ -371,6 +380,7 @@ final class App: NSObject, NSApplicationDelegate {
       w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
       let canvas = Canvas(frame: NSRect(origin: .zero, size: screen.frame.size))
       canvas.style = style
+      canvas.tracerArea = screen.visibleFrame.offsetBy(dx: -screen.frame.minX, dy: -screen.frame.minY)
       if style == .whip {
         canvas.prepareCrack = { [weak self, weak canvas] hit, power in
           if let canvas { self?.prepareGlitch(hit, power: power, canvas: canvas) }

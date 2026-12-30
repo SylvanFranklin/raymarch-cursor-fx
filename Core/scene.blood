@@ -4,7 +4,7 @@ pub const CONTACT: f64 = 0.18
 pub const DURATION: f64 = 0.68
 
 @repr(C, u32) @derive(Copy, Eq)
-pub enum Style { Tentacle, Octopus, Flock, Coral, Whip, CandyCane }
+pub enum Style { Tentacle, Octopus, Flock, Coral, Whip, CandyCane, Tracers }
 
 @repr(C) @derive(Copy)
 pub struct Phase {

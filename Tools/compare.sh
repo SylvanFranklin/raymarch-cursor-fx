@@ -16,7 +16,7 @@ for file in "$tmp"/Sources/*.swift; do
   case "$file" in */Launch.swift) continue ;; esac
   set -- "$@" "$file"
 done
-swiftc -target "$(uname -m)-apple-macosx14.0" "$@" \
+swiftc -DREFERENCE -target "$(uname -m)-apple-macosx14.0" "$@" \
   Tests/Herdr.swift Tests/Scenes.swift Tests/Trace.swift Tests/main.swift -o "$tmp/check"
 
 "$tmp/check" --trace-reference | .build/check --trace-compare
@@ -38,6 +38,7 @@ render() {
   for image do test -s "$image"; done
 }
 # Compare only fresh output, and retain both sides for diagnosis on a mismatch.
+export COMPARE_ORIGINAL=1
 render "$tmp/check" "$tmp/original"
 render .build/check "$tmp/blood"
 cp -R "$tmp/original" "$tmp/blood" "$root/"

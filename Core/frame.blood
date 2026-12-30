@@ -92,7 +92,7 @@ pub fn Layout.sample(layout: Layout, mut mesh: Mesh) -> Frame {
             out.cane = cane(layout.root, layout.target, time, hit, mut mesh)
             out.include(out.cane.bounds)
         }
-        .Flock => mesh.clear()
+        .Flock | .Tracers => mesh.clear()
     }
     out.counts = Counts {
         sections: mesh.sections.len()
